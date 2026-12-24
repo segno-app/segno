@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "action": "stop",
+      "args": {
+        "leaseId": "ls_1",
+        "reason": "resumed_elsewhere"
+      },
+      "commandId": "cmd_1",
+      "expiresAt": "2026-11-10T12:00:06.000Z",
+      "from": null,
+      "lease": null,
+      "playback": null,
+      "queueId": "q_1"
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "queue.command"
+  }
+}

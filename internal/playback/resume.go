@@ -1,0 +1,292 @@
+package playback
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"segno/internal/catalog"
+	"segno/internal/store"
+)
+
+// Resume points (contract §8, BP-RES-01): where the user left an album. Segno writes them from playback (Continue
+// Listening, §7.9.15); the client decides how to resume.
+
+// ResumePoint is the contract's ResumePoint object.
+type ResumePoint struct {
+	Kind           string        `json:"kind"`
+	TargetID       string        `json:"targetId"`
+	SongID         string        `json:"songId"`
+	Index          int           `json:"index"`
+	PositionMs     int64         `json:"positionMs"`
+	SongDurationMs int64         `json:"songDurationMs"`
+	UpdatedAt      string        `json:"updatedAt"`
+	UpdatedBy      *PlayerRef    `json:"updatedBy"` // with the device's kind (BP-CONN-26)
+	Target         *ResumeTarget `json:"target"`
+	updated        int64
+}
+
+// ResumeTarget is the Continue Listening summary of the album.
+type ResumeTarget struct {
+	Name       string          `json:"name"`
+	ArtistName string          `json:"artistName"`
+	Cover      *catalog.Cover  `json:"cover"`
+	Accent     json.RawMessage `json:"accent"`
+	SongCount  int             `json:"songCount"`
+	UserRating int             `json:"userRating"` // the album's rating for the card's badge
+}
+
+// bare is the point without its target: the data of resume.updated and of the feed's resume items (BP-CONN-28), so
+// the apps update the point in place.
+func (p *ResumePoint) bare() any {
+	return struct {
+		*ResumePoint
+		Target *ResumeTarget `json:"target,omitempty"`
+	}{ResumePoint: p}
+}
+
+// logResume moves the album point's change-feed position (resume_log, BP-CONN-28): a write or a delete of the point.
+func logResume(tx *store.Tx, user, album string) error {
+	_, err := tx.Exec("INSERT INTO resume_log(user_id, target_id, seq) VALUES(?, ?, ?) "+
+		"ON CONFLICT(user_id, target_id) DO UPDATE SET seq = excluded.seq", user, album, tx.NextSeq())
+	return err
+}
+
+// albumOrder loads the album (live, with user's rating) and its song order.
+func (s *Service) albumOrder(ctx context.Context, user, album string, withSongs bool) (*ResumeTarget, []string, error) {
+	a, songs, err := s.Cat.Album(ctx, user, album, withSongs)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, len(songs))
+	for i, so := range songs {
+		ids[i] = so.ID
+	}
+	return albumTarget(a), ids, nil
+}
+
+// albumTarget is an album's Continue Listening summary.
+func albumTarget(a *catalog.Album) *ResumeTarget {
+	return &ResumeTarget{Name: a.Name, ArtistName: a.ArtistName, Cover: a.Cover, Accent: a.Accent, SongCount: a.SongCount,
+		UserRating: a.UserRating}
+}
+
+const resumeCols = "r.kind, r.target_id, r.song_id, r.idx, r.position_ms, r.updated_at, r.updated_by, " +
+	"coalesce(s.duration_ms, 0)"
+
+// scanPoint reads one row of resumeCols, without its target or device: the caller fills the device with withDevice
+// once the rows are closed (a lookup takes a read connection).
+func scanPoint(sc scanner) (*ResumePoint, sql.NullString, error) {
+	p := &ResumePoint{}
+	var by sql.NullString
+	if err := sc.Scan(&p.Kind, &p.TargetID, &p.SongID, &p.Index, &p.PositionMs, &p.updated, &by,
+		&p.SongDurationMs); err != nil {
+		return nil, by, err
+	}
+	p.UpdatedAt = catalog.FormatTime(p.updated)
+	return p, by, nil
+}
+
+// withDevice fills the point's updatedBy (name and kind) for the device id by.
+func (p *ResumePoint) withDevice(ctx context.Context, db q, by sql.NullString) {
+	if by.Valid {
+		p.UpdatedBy = lookupDevice(ctx, db, by.String).ref(by.String)
+	}
+}
+
+func (s *Service) scanResume(ctx context.Context, user string, sc scanner) (*ResumePoint, error) {
+	p, by, err := scanPoint(sc)
+	if err != nil {
+		return nil, err
+	}
+	p.withDevice(ctx, s.St.R, by)
+	t, _, err := s.albumOrder(ctx, user, p.TargetID, false)
+	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+		return nil, err
+	}
+	p.Target = t // nil while the target is removed (still remembered)
+	return p, nil
+}
+
+const resumeFrom = " FROM resume_points r LEFT JOIN songs s ON s.id = r.song_id "
+
+// GetResume returns the user's point of the album with its target; ErrNotFound without one.
+func (s *Service) GetResume(ctx context.Context, user, album string) (*ResumePoint, error) {
+	p, err := s.scanResume(ctx, user, s.St.R.QueryRowContext(ctx, "SELECT "+resumeCols+resumeFrom+
+		"WHERE r.user_id = ? AND r.kind = 'album' AND r.target_id = ?", user, album))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
+// putResume writes the user's point of the album at song (its index in the album) and pos: last writer wins by
+// receipt. Without create only an existing point is updated (a visit that has not started yet starts none,
+// BP-CONN-22) and an absent one gives (nil, nil).
+func (s *Service) putResume(ctx context.Context, user, device, album, song string, idx int, pos int64, create bool) (*ResumePoint, error) {
+	err := s.St.WriteSeq(ctx, func(tx *store.Tx) error {
+		if !create {
+			var n int
+			tx.QueryRowContext(ctx, "SELECT count(*) FROM resume_points WHERE user_id = ? AND kind = 'album' AND target_id = ?",
+				user, album).Scan(&n)
+			if n == 0 {
+				return errNoPoint
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO resume_points(user_id, kind, target_id, song_id, idx, position_ms, "+
+			"updated_at, updated_by) VALUES(?, 'album', ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, kind, target_id) DO UPDATE SET "+
+			"song_id = excluded.song_id, idx = excluded.idx, position_ms = excluded.position_ms, "+
+			"updated_at = max(excluded.updated_at, resume_points.updated_at + 1), updated_by = excluded.updated_by",
+			user, album, song, idx, max(pos, 0), s.Now().UnixMilli(), device); err != nil {
+			return err
+		}
+		return logResume(tx, user, album)
+	})
+	if errors.Is(err, errNoPoint) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.GetResume(ctx, user, album)
+	if err != nil {
+		return nil, err
+	}
+	s.publish(user, "", "resume.updated", p.bare()) // the full point (BP-CONN-28)
+	return p, nil
+}
+
+// errNoPoint: putResume without create found no point (nothing written).
+var errNoPoint = errors.New("no resume point")
+
+// deletedPoint is a resume point deletePoints removed.
+type deletedPoint struct{ user, kind, target string }
+
+// deletePoints deletes the resume points matching cond and logs the album ones for the feed (BP-CONN-28): every
+// delete of a point goes through it, so the feed's resume items never miss one.
+func deletePoints(tx *store.Tx, cond string, args ...any) ([]deletedPoint, error) {
+	rows, err := tx.Query("DELETE FROM resume_points WHERE "+cond+" RETURNING user_id, kind, target_id", args...)
+	if err != nil {
+		return nil, err
+	}
+	var list []deletedPoint
+	for rows.Next() {
+		var p deletedPoint
+		if err := rows.Scan(&p.user, &p.kind, &p.target); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, p := range list {
+		if p.kind == "album" {
+			if err := logResume(tx, p.user, p.target); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return list, nil
+}
+
+// dropResume deletes the user's point of the album, if any, and sends resume.deleted (BP-CONN-28 rule 4).
+func (s *Service) dropResume(ctx context.Context, user, album string) {
+	var gone []deletedPoint
+	err := s.St.WriteSeq(ctx, func(tx *store.Tx) error {
+		var err error
+		gone, err = deletePoints(tx, "user_id = ? AND kind = 'album' AND target_id = ?", user, album)
+		return err
+	})
+	if err != nil {
+		s.info("album resume", "album", album, "err", err)
+		return
+	}
+	s.publishGone(gone)
+}
+
+// publishGone sends resume.deleted for the points deletePoints removed, after their commit.
+func (s *Service) publishGone(gone []deletedPoint) {
+	for _, p := range gone {
+		s.publish(p.user, "", "resume.deleted", map[string]any{"kind": p.kind, "targetId": p.target})
+	}
+}
+
+// pruneResume deletes points whose song or album the server has forgotten (§8) and points not written for
+// AlbumPointTTL (BP-CONN-32: the album stays in Recently Played by lastStartedAt, unfinished). Runs
+// inside Prune; playing (a JSON list of "user/album") is kept from expiry; moved says whether it handed out feed
+// numbers (the caller pokes library.changed).
+func pruneResume(tx *sql.Tx, now int64, playing string, ev *events) (moved bool, err error) {
+	return store.WithSeq(tx, func(t *store.Tx) error {
+		gone, err := deletePoints(t, "NOT EXISTS (SELECT 1 FROM songs s WHERE s.id = resume_points.song_id) OR "+
+			"NOT EXISTS (SELECT 1 FROM albums a WHERE a.id = resume_points.target_id) OR "+
+			"(updated_at < ? AND user_id || '/' || target_id NOT IN (SELECT value FROM json_each(?)))",
+			now-AlbumPointTTL.Milliseconds(), playing)
+		for _, p := range gone {
+			ev.add(p.user, "", "resume.deleted", map[string]any{"kind": p.kind, "targetId": p.target})
+		}
+		return err
+	})
+}
+
+// albumPoints loads the user's album resume points of the albums ids with db, by album id, without their targets.
+func albumPoints(ctx context.Context, db q, user string, ids []string) (map[string]*ResumePoint, error) {
+	out := map[string]*ResumePoint{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, _ := json.Marshal(ids)
+	rows, err := db.QueryContext(ctx, "SELECT "+resumeCols+resumeFrom+"WHERE r.user_id = ? AND r.kind = 'album' AND "+
+		"r.target_id IN (SELECT value FROM json_each(?))", user, string(list))
+	if err != nil {
+		return nil, err
+	}
+	devs := map[string]sql.NullString{}
+	for rows.Next() {
+		pt, by, err := scanPoint(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[pt.TargetID], devs[pt.TargetID] = pt, by
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	known := map[string]storedDevice{} // one lookup per device, not per point
+	for id, pt := range out {          // after the rows are closed: each lookup takes a read connection
+		if by := devs[id]; by.Valid {
+			d, ok := known[by.String]
+			if !ok {
+				d = lookupDevice(ctx, db, by.String)
+				known[by.String] = d
+			}
+			pt.UpdatedBy = d.ref(by.String)
+		}
+	}
+	return out, nil
+}
+
+// FeedPoints is catalog.Catalog.ResumeFeed: the user's album points of ids read with tx (the feed page's read
+// transaction), as the feed's resume items (BP-CONN-28).
+func FeedPoints(ctx context.Context, tx *sql.Tx, user string, ids []string) (map[string]any, error) {
+	points, err := albumPoints(ctx, tx, user, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]any, len(points))
+	for id, p := range points {
+		out[id] = p.bare()
+	}
+	return out, nil
+}
+
+func (s *Service) publish(user, device, typ string, data any) {
+	if s.Push != nil {
+		s.Push.Publish(user, device, typ, data)
+	}
+}

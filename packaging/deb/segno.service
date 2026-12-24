@@ -1,0 +1,57 @@
+# Segno music server. Local changes go in a drop-in (`sudo systemctl edit segno`), not in this file.
+[Unit]
+Description=Segno music server
+Documentation=file:///usr/share/doc/segno/install.md
+Wants=network-online.target
+After=network-online.target local-fs.target remote-fs.target
+# The data dir, inbox and library of the default segno.toml: when one is on a disk of its own, wait for its mount (and
+# do not start without it). Paths that are not mount points just need their file system. With other paths, name yours in
+# a drop-in ([Unit] RequiresMountsFor=<inbox> <library>); it adds to this list.
+RequiresMountsFor=/opt/segno /srv/segno/inbox /srv/segno/music
+# A config that is not edited yet fails at start: give up after 5 tries instead of looping.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=segno
+Group=segno
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=SEGNO_CONFIG=/etc/segno/segno.toml
+# Root 0600: optional first admin for scripted installs (SEGNO_ADMIN_USER with SEGNO_ADMIN_PASSWORD or
+# SEGNO_ADMIN_PASSWORD_FILE; remove after the first start), the tracker API key (SEGNO_TRACKER_API_KEY), SEGNO_LOG_LEVEL.
+EnvironmentFile=-/etc/segno/env
+ExecStart=/usr/bin/segno serve
+Restart=on-failure
+RestartSec=5
+# data_dir (default /opt/segno) is created by the package (owner segno, 0750); a different one must exist.
+# Files Segno writes (database, backups, artwork, new folders) are not writable by group segno.
+UMask=0027
+LimitNOFILE=65536
+
+# Hardening that still lets Segno write a library and inbox anywhere outside /usr, /boot, /etc and the home
+# directories (e.g. /srv or /media). To lock it down further, add ProtectSystem=strict and name the writable paths
+# in a drop-in (`sudo systemctl edit segno`):
+#   [Service]
+#   ProtectSystem=strict
+#   ReadWritePaths=/opt/segno /srv/segno/inbox /srv/segno/music
+# A library or inbox under /home needs ProtectHome=no in a drop-in (Segno moves albums into the library).
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

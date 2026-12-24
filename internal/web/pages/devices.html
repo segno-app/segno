@@ -1,0 +1,39 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Devices</h1><p class="sub">{{len .D.Items}} devices of {{.D.UserCount}} users · {{.D.SignedIn}} signed in. The apps sign in with their password; here you can give a device a token without one, and sign any device out.</p></div></div>
+{{template "msg" .}}
+{{with .D.Issued}}<p class="banner ok" role="status">Created “{{.Name}}” for {{.User}}.</p>
+<section class="box once" aria-labelledby="once">
+<h3 id="once">Token for “{{.Name}}”</h3>
+<p class="banner">Copy the token now. Segno keeps only a hash of it, so it can't be shown again. Anyone who has it can use Segno as {{.User}} until you revoke the device. If it gets lost, revoke the device and create a new token.</p>
+{{if .Admin}}<p class="banner bad">{{.User}} is an admin: this token can also use the admin API (scans, settings). For an app build, a non-admin user is safer.</p>{{end}}
+<div class="snip"><label class="k" for="tok-value">Token</label>
+<div class="secret"><input id="tok-value" type="text" readonly value="{{.Token}}" spellcheck="false" autocomplete="off"><button class="btn" type="button" data-copy="tok-value">Copy token</button></div></div>
+<div class="kv"><span>Device id</span><span class="mono">{{.ID}}</span><span>User</span><span>{{.User}}{{if .Admin}} <span class="pill warn">admin</span>{{end}}</span></div>
+<div class="snip"><span class="k">HTTP header <button class="btn ghost small" type="button" data-copy="snip-header">Copy</button></span>
+<pre id="snip-header"><b>Authorization:</b> Bearer {{.Token}}</pre></div>
+<div class="snip"><span class="k">App build · segno.properties <button class="btn ghost small" type="button" data-copy="snip-props">Copy</button></span>
+<pre id="snip-props"><b>segno.url</b>={{.BaseURL}}
+<b>segno.token</b>={{.Token}}</pre>
+<p class="note">For an app build with a built-in token: put these lines in <span class="mono">segno.properties</span> in the app repository's root (git-ignored). The URL is the address this page was opened with. A debug build can use its own server with <span class="mono">segno.debug.url</span> and <span class="mono">segno.debug.token</span>; without them it uses the two keys above. The app learns its device id from <span class="mono">GET /api/v1/me</span> and fills in its platform and version with its first request.</p></div>
+<div class="row"><a class="btn" href="/devices">Done, I've copied it</a></div>
+</section>{{else}}
+<section class="stack" aria-labelledby="newtok"><div class="secthead"><h2 id="newtok">New device token</h2><span>for an app build with the token built in</span></div>
+<div class="box"><form class="devform" method="post" action="/devices/new">
+<label for="dev-name" class="name">Label <input id="dev-name" name="name" type="text" required placeholder="Living room Mac" autocomplete="off"></label>
+{{if $.Admin}}<label for="dev-user">User <select id="dev-user" name="user">{{range .D.Users}}<option value="{{.Name}}">{{.Name}}{{if .IsAdmin}} (admin){{end}}</option>{{end}}</select></label>{{end}}
+<button class="btn primary" type="submit">Create token</button></form>
+{{if $.Admin}}{{with .D.Admins}}<p class="note warn">A token for an admin user ({{.}}) can also use the admin API. For an app build, a non-admin user is safer.</p>{{end}}{{end}}
+<p class="note">The label is your note of whose token this is; only this page shows it. The apps and the output menu show the name the device reports itself ("MacBook", "Pixel 8"), and the label only until it does. The token is shown once, right after Create. It works until you revoke the device here or in the app, sign out on that device, or change that user's password.</p>
+</div></section>{{end}}
+<section class="stack" aria-labelledby="all"><div class="secthead"><h2 id="all">All devices</h2><span class="grow">{{len .D.Items}}</span></div>
+<div class="tablebox"><table class="minw-820"><thead><tr><th scope="col">Device</th><th scope="col">User</th><th scope="col">Created</th><th scope="col">Last used</th><th scope="col">Token</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .D.Items}}<tr><td><div class="cell"><div><span class="fw-500">{{deviceIcon .Kind}} {{.Name}}</span>{{with .App}}<small>{{.}}</small>{{end}}{{with .Label}}<small class="muted">Label: {{.}}</small>{{end}}{{if .OtherInstall}}<small class="warn">Token used on another install</small>{{end}}{{if not .Player}}<small class="muted">Not a player: never gets the music</small>{{end}}<span class="devid">{{.ID}}</span>
+<details class="rename"><summary class="linkbtn fs-12">Label</summary><form class="row" method="post" action="/devices/rename"><input type="hidden" name="id" value="{{.ID}}"><input name="name" value="{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}" maxlength="100" required aria-label="Label for {{.Name}}"><button class="btn small">Save</button></form></details></div></div></td>
+<td class="dim">{{.User}}{{if .Admin}} <span class="pill warn" title="This device's token can use the admin API">admin</span>{{end}}</td><td class="dim nowrap">{{.Created}}</td><td class="dim nowrap">{{.Seen}}</td>
+<td><span class="pill {{.StateClass}}">{{.State}}</span></td>
+<td><form method="post" action="/devices/revoke" data-confirm="{{if .Active}}Revoke “{{.Name}}”? Its token stops working at once; an app build with it built in needs a new token.{{else}}Remove “{{.Name}}” from the list?{{end}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="name" value="{{.Name}}"><button class="btn danger small">{{if .Active}}Revoke{{else}}Remove{{end}}</button></form></td></tr>
+{{else}}<tr><td colspan="6" class="muted">No devices yet.</td></tr>{{end}}
+</tbody></table></div>
+<p class="note">Last used first. Revoke deletes the device and its token; the app is signed out at its next request. A signed-out device keeps its row until you remove it.</p>
+</section>
+</div>{{template "bottom" .}}

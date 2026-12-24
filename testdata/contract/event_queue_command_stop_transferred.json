@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "action": "stop",
+      "args": {
+        "leaseId": "ls_3",
+        "reason": "transferred"
+      },
+      "commandId": "cmd_2",
+      "expiresAt": "2026-11-10T12:00:06.000Z",
+      "from": null,
+      "lease": null,
+      "playback": null,
+      "queueId": "q_1"
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "queue.command"
+  }
+}

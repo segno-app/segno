@@ -1,0 +1,45 @@
+{
+  "status": 202,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "commandId": "c_new",
+    "queueId": "q_4",
+    "outcome": "applied",
+    "target": null,
+    "queue": {
+      "id": "q_4",
+      "name": "New queue",
+      "items": [],
+      "albumIds": [],
+      "itemCount": 0,
+      "currentIndex": 0,
+      "currentSongId": null,
+      "positionMs": 0,
+      "positionAt": "2026-11-10T12:00:01.000Z",
+      "positionMsAt": 0,
+      "state": "paused",
+      "finished": false,
+      "version": 1,
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone"
+      },
+      "playedAt": null,
+      "playedBy": null,
+      "lease": null,
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "createdBy": {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone"
+      },
+      "shuffle": false,
+      "repeat": "off",
+      "now": null
+    }
+  }
+}

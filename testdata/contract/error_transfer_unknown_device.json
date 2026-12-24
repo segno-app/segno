@@ -1,0 +1,22 @@
+{
+  "status": 400,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "invalid_request",
+    "detail": "toDeviceId: not one of your devices",
+    "errors": [
+      {
+        "field": "toDeviceId",
+        "reason": "not one of your devices"
+      }
+    ],
+    "instance": "/api/v1/live/transfer",
+    "status": 400,
+    "title": "Invalid request",
+    "type": "urn:segno:problem:invalid_request"
+  }
+}

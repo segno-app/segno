@@ -1,0 +1,36 @@
+{
+  "status": 201,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "ETag": "\"1\"",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "id": "pl_1",
+    "name": "From the queue",
+    "comment": "",
+    "owner": {
+      "id": "u_1",
+      "name": "alice"
+    },
+    "public": false,
+    "readOnly": false,
+    "songCount": 2,
+    "durationMs": 1000,
+    "cover": null,
+    "mosaic": [],
+    "accent": null,
+    "version": 1,
+    "createdAt": "2026-11-10T12:00:01.000Z",
+    "updatedAt": "2026-11-10T12:00:01.000Z",
+    "updatedBy": {
+      "deviceId": "11111111-0000-4000-8000-000000000011",
+      "deviceName": "Phone"
+    },
+    "songIds": [
+      "so_1",
+      "so_1"
+    ]
+  }
+}

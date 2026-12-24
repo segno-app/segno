@@ -1,0 +1,70 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "ETag": "\"b51c587f61c2b75eb499bbcb383e19b8\"",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "accents": {
+      "fallback": {
+        "algorithm": "segno-artwork-accent",
+        "version": 2,
+        "kind": "brand",
+        "color": "#2B7A82",
+        "rgb": [
+          0.16862745098039217,
+          0.47843137254901963,
+          0.5098039215686274
+        ],
+        "raw": "#47949C",
+        "text": "#68BEC7",
+        "onAccent": "#FFFFFF",
+        "washOpacity": 0.16,
+        "backdrop": {
+          "color": "#3A7B82",
+          "strength": 1
+        }
+      }
+    },
+    "apiVersions": [
+      1
+    ],
+    "connect": {
+      "resultTimeoutMs": 6000
+    },
+    "covers": {
+      "sizes": [
+        192,
+        472,
+        960,
+        1440
+      ],
+      "version": "rend0001"
+    },
+    "features": {
+      "accents": 1,
+      "transcode": 1
+    },
+    "id": "6f0c2c8e-6c4b-4d0e-9b8a-2d1f3a9c7e11",
+    "limits": {
+      "pageSize": 500,
+      "playsPerUpload": 1000,
+      "waveformBatch": 200
+    },
+    "name": "Test",
+    "push": {
+      "heartbeatMs": 25000
+    },
+    "software": {
+      "name": "segno",
+      "version": "0.1.0"
+    },
+    "transcode": {
+      "formats": [
+        "opus"
+      ]
+    }
+  }
+}

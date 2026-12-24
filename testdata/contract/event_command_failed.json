@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "by": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac"
+      },
+      "commandId": "c_take",
+      "reason": "song_unavailable"
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "command.failed"
+  }
+}

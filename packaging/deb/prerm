@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+	systemctl stop segno.service || true # stays enabled: a reinstall after remove starts it again at boot
+fi
+exit 0

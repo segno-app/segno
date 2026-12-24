@@ -1,0 +1,44 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "stations": [
+      {
+        "id": "unlistened",
+        "name": "Unrated",
+        "summary": "Albums you have not rated yet",
+        "description": "Plays albums you have not rated yet, one whole album at a time, each as likely as the next. An album rests 30 days after you listened to it, twice as long after a skip. Once you rate it, it leaves this station.",
+        "icon": "sparkle",
+        "albumCount": 4
+      },
+      {
+        "id": "liked",
+        "name": "Liked",
+        "summary": "Rated 3 to 5 stars, the best more often",
+        "description": "Plays your albums rated 3 to 5 stars, one whole album at a time. A 5-star album comes up three times and a 4-star album twice as often as a 3-star one, recently added and long unheard albums more often still. After a listen an album rests 14, 21 or 45 days (5, 4 or 3 stars), twice as long after a skip.",
+        "icon": "heart",
+        "albumCount": 1
+      },
+      {
+        "id": "calm",
+        "name": "Calm",
+        "summary": "Rated 3 to 5 stars, without the harsh ones",
+        "description": "Plays your albums rated 3 to 5 stars that you have not disliked here, picked as on Liked. Until you dislike an album on Calm or Energy its tags decide: nothing tagged death, black, thrash, grind, sludge, punk, …core or the like, and no artist with such an album. An album you disliked on Energy can play here.",
+        "icon": "leaf",
+        "albumCount": 1
+      },
+      {
+        "id": "energy",
+        "name": "Energy",
+        "summary": "Rated 4 or 5 stars, the loud ones",
+        "description": "Plays your albums rated 4 or 5 stars that you have not disliked here, picked as on Liked. Until you dislike an album on Calm or Energy its tags decide: nothing tagged jazz, ambient, folk, blues, classical, soundtrack or the like, unless the tag also says metal. An album you disliked on Calm can play here.",
+        "icon": "bolt",
+        "albumCount": 1
+      }
+    ]
+  }
+}

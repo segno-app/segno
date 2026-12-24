@@ -1,0 +1,18 @@
+# Segno with Docker Compose. Create the folders first, next to this file (docs/install.md):
+# mkdir -p music/library music/inbox && mkdir -m 700 data
+services:
+  segno:
+    image: ghcr.io/segno-app/segno:latest
+    container_name: segno
+    # The user and group that own the two folders: `id -u` and `id -g` print yours.
+    user: "1000:1000"
+    ports:
+      - "7440:7440"
+    volumes:
+      - ./data:/data
+      # One mount for library and inbox: Segno moves albums from one to the other.
+      - ./music:/music
+    environment:
+      TZ: Etc/UTC # your time zone, for the daily backup at 04:00
+    restart: unless-stopped
+    stop_grace_period: 30s

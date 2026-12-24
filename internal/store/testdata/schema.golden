@@ -1,0 +1,371 @@
+index album_artists_artist ON album_artists: CREATE INDEX album_artists_artist ON album_artists(artist_id)
+index albums_dir ON albums: CREATE INDEX albums_dir ON albums(library_id,dir)
+index albums_ext ON albums: CREATE INDEX albums_ext ON albums(ext_id)WHERE ext_id != ''
+index albums_key ON albums: CREATE INDEX albums_key ON albums(artist_key,name_key)
+index albums_list ON albums: CREATE INDEX albums_list ON albums(letter,sort_key,id,artist_sort_key,created_at,release_sort,year,library_id)WHERE removed_at IS NULL
+index albums_mbid ON albums: CREATE INDEX albums_mbid ON albums(mbid)WHERE mbid != ''
+index albums_seq ON albums: CREATE INDEX albums_seq ON albums(changed_seq)
+index artists_key ON artists: CREATE INDEX artists_key ON artists(key)
+index artists_list ON artists: CREATE INDEX artists_list ON artists(letter,sort_key,id,album_count)WHERE removed_at IS NULL
+index artists_seq ON artists: CREATE INDEX artists_seq ON artists(changed_seq)
+index autodj_served_album ON autodj_served: CREATE INDEX autodj_served_album ON autodj_served(user_id,album_id,served_at)
+index autodj_served_user ON autodj_served: CREATE INDEX autodj_served_user ON autodj_served(user_id,station,served_at)
+index imports_at ON imports: CREATE INDEX imports_at ON imports(at)
+index playlist_songs_song ON playlist_songs: CREATE INDEX playlist_songs_song ON playlist_songs(song_id)
+index playlists_seq ON playlists: CREATE INDEX playlists_seq ON playlists(changed_seq)
+index plays_dedupe ON plays: CREATE INDEX plays_dedupe ON plays(user_id,song_id,started_at)
+index plays_song_at ON plays: CREATE INDEX plays_song_at ON plays(song_id,played_at)
+index queues_lease_device ON queues: CREATE UNIQUE INDEX queues_lease_device ON queues(lease_device)WHERE lease_id IS NOT NULL
+index queues_user ON queues: CREATE INDEX queues_user ON queues(user_id)
+index queues_user_station ON queues: CREATE UNIQUE INDEX queues_user_station ON queues(user_id,station)WHERE station IS NOT NULL
+index resume_log_seq ON resume_log: CREATE INDEX resume_log_seq ON resume_log(user_id,seq)
+index resume_points_updated ON resume_points: CREATE INDEX resume_points_updated ON resume_points(user_id,updated_at)
+index song_artists_artist ON song_artists: CREATE INDEX song_artists_artist ON song_artists(artist_id)
+index songs_album ON songs: CREATE INDEX songs_album ON songs(album_id)
+index songs_hash ON songs: CREATE INDEX songs_hash ON songs(content_hash)
+index songs_id_live_dur ON songs: CREATE INDEX songs_id_live_dur ON songs(id,removed_at,duration_ms)
+index songs_list ON songs: CREATE INDEX songs_list ON songs(sort_key,id,created_at,year,library_id,wf_want)WHERE removed_at IS NULL
+index songs_mb ON songs: CREATE INDEX songs_mb ON songs(mb_track_id)WHERE mb_track_id != ''
+index songs_noext ON songs: CREATE INDEX songs_noext ON songs(library_id,path_noext)
+index songs_path ON songs: CREATE INDEX songs_path ON songs(library_id,path)
+index songs_seq ON songs: CREATE INDEX songs_seq ON songs(changed_seq)
+index sqlite_autoindex_album_artists_1 ON album_artists: 
+index sqlite_autoindex_albums_1 ON albums: 
+index sqlite_autoindex_artists_1 ON artists: 
+index sqlite_autoindex_autodj_dislikes_1 ON autodj_dislikes: 
+index sqlite_autoindex_covers_1 ON covers: 
+index sqlite_autoindex_devices_1 ON devices: 
+index sqlite_autoindex_devices_2 ON devices: 
+index sqlite_autoindex_expected_changes_1 ON expected_changes: 
+index sqlite_autoindex_idempotency_1 ON idempotency: 
+index sqlite_autoindex_libraries_1 ON libraries: 
+index sqlite_autoindex_live_state_1 ON live_state: 
+index sqlite_autoindex_meta_1 ON meta: 
+index sqlite_autoindex_playlist_songs_1 ON playlist_songs: 
+index sqlite_autoindex_playlists_1 ON playlists: 
+index sqlite_autoindex_plays_1 ON plays: 
+index sqlite_autoindex_queues_1 ON queues: 
+index sqlite_autoindex_resume_points_1 ON resume_points: 
+index sqlite_autoindex_song_artists_1 ON song_artists: 
+index sqlite_autoindex_songs_1 ON songs: 
+index sqlite_autoindex_units_1 ON units: 
+index sqlite_autoindex_uploaded_covers_1 ON uploaded_covers: 
+index sqlite_autoindex_user_settings_1 ON user_settings: 
+index sqlite_autoindex_users_1 ON users: 
+index sqlite_autoindex_users_2 ON users: 
+index user_albums_album ON user_albums: CREATE INDEX user_albums_album ON user_albums(album_id)
+index user_albums_seq ON user_albums: CREATE INDEX user_albums_seq ON user_albums(ud_seq)
+index user_albums_started ON user_albums: CREATE INDEX user_albums_started ON user_albums(user_id,last_started_at)WHERE last_started_at IS NOT NULL
+index user_artists_artist ON user_artists: CREATE INDEX user_artists_artist ON user_artists(artist_id)
+index user_artists_seq ON user_artists: CREATE INDEX user_artists_seq ON user_artists(ud_seq)
+index user_songs_seq ON user_songs: CREATE INDEX user_songs_seq ON user_songs(ud_seq)
+index user_songs_song ON user_songs: CREATE INDEX user_songs_song ON user_songs(song_id)
+table album_artists ON album_artists: CREATE TABLE album_artists(album_id TEXT NOT NULL,artist_id TEXT NOT NULL,role INTEGER NOT NULL,pos INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(album_id,role,pos))STRICT
+table albums ON albums: CREATE TABLE albums(id TEXT PRIMARY KEY,library_id TEXT NOT NULL,dir TEXT NOT NULL,name TEXT NOT NULL,sort_name TEXT NOT NULL,sort_key BLOB NOT NULL,letter TEXT NOT NULL,artist_sort_key BLOB NOT NULL,name_key TEXT NOT NULL,artist_key TEXT NOT NULL,mbid TEXT NOT NULL DEFAULT '',ext_id TEXT NOT NULL DEFAULT '',year INTEGER,release_sort TEXT NOT NULL DEFAULT '',art_cover_id TEXT,art_state TEXT,art_source TEXT NOT NULL DEFAULT '',upload_cover_id TEXT,song_count INTEGER NOT NULL DEFAULT 0,duration_ms INTEGER NOT NULL DEFAULT 0,size_bytes INTEGER NOT NULL DEFAULT 0,discs TEXT NOT NULL DEFAULT '[]',doc TEXT NOT NULL,rg TEXT,rg_songs INTEGER NOT NULL DEFAULT 0,sig TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL)STRICT
+table artists ON artists: CREATE TABLE artists(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort_name TEXT NOT NULL,sort_key BLOB NOT NULL,letter TEXT NOT NULL,key TEXT NOT NULL,mbid TEXT NOT NULL DEFAULT '',ext_id TEXT NOT NULL DEFAULT '',album_count INTEGER NOT NULL DEFAULT 0,song_count INTEGER NOT NULL DEFAULT 0,genres TEXT NOT NULL DEFAULT '[]',sig TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,upload_cover_id TEXT,art_cover_id TEXT,art_state TEXT,art_source TEXT NOT NULL DEFAULT '',canonical_name TEXT NOT NULL DEFAULT '',canonical_for TEXT NOT NULL DEFAULT '')STRICT
+table autodj_dislikes ON autodj_dislikes: CREATE TABLE autodj_dislikes(user_id TEXT NOT NULL,station TEXT NOT NULL,album_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,station,album_id))STRICT
+table autodj_served ON autodj_served: CREATE TABLE autodj_served(user_id TEXT NOT NULL,station TEXT NOT NULL,album_id TEXT NOT NULL,served_at INTEGER NOT NULL,skipped_at INTEGER)STRICT
+table covers ON covers: CREATE TABLE covers(id TEXT PRIMARY KEY,ext TEXT NOT NULL,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,score REAL,eff REAL,jpeg_q INTEGER,halftone REAL,score_for TEXT)STRICT
+table devices ON devices: CREATE TABLE devices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,platform TEXT NOT NULL DEFAULT '',app TEXT NOT NULL DEFAULT '',app_version TEXT NOT NULL DEFAULT '',token_hash BLOB UNIQUE,created_at INTEGER NOT NULL,last_seen_at INTEGER NOT NULL,label TEXT NOT NULL DEFAULT '',name_reported INTEGER NOT NULL DEFAULT 0,install_id TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',other_install_id TEXT NOT NULL DEFAULT '',other_install_at INTEGER,kind_reported TEXT NOT NULL DEFAULT '',can_play INTEGER NOT NULL DEFAULT 0,app_name TEXT NOT NULL DEFAULT '',signed_out_at INTEGER)STRICT
+table expected_changes ON expected_changes: CREATE TABLE expected_changes(library_id TEXT NOT NULL,dir TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(library_id,dir))STRICT
+table idempotency ON idempotency: CREATE TABLE idempotency(user_id TEXT NOT NULL,key TEXT NOT NULL,body_hash TEXT NOT NULL,status INTEGER NOT NULL,response BLOB NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,key))STRICT
+table imports ON imports: CREATE TABLE imports(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',album_id TEXT NOT NULL DEFAULT '',kind TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',trash TEXT NOT NULL DEFAULT '')STRICT
+table libraries ON libraries: CREATE TABLE libraries(id TEXT PRIMARY KEY,last_scan_at INTEGER,halted TEXT)STRICT
+table live_state ON live_state: CREATE TABLE live_state(user_id TEXT PRIMARY KEY,queue_id TEXT,set_at INTEGER NOT NULL,last_player TEXT,paused_at INTEGER,player_state TEXT CHECK(player_state IN('playing','paused','dropped')),player_since INTEGER)STRICT
+table meta ON meta: CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)STRICT
+table playlist_songs ON playlist_songs: CREATE TABLE playlist_songs(playlist_id TEXT NOT NULL,pos INTEGER NOT NULL,song_id TEXT NOT NULL,PRIMARY KEY(playlist_id,pos))STRICT
+table playlists ON playlists: CREATE TABLE playlists(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,comment TEXT NOT NULL DEFAULT '',public INTEGER NOT NULL DEFAULT 0,sort_key BLOB NOT NULL,cover_id TEXT,version INTEGER NOT NULL,updated_by TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,gen_cover_id TEXT,gen_key TEXT)STRICT
+table plays ON plays: CREATE TABLE plays(device_id TEXT NOT NULL,play_id TEXT NOT NULL,user_id TEXT NOT NULL,song_id TEXT NOT NULL,played_at INTEGER NOT NULL,played_ms INTEGER NOT NULL,queue_id TEXT,started_at INTEGER,source TEXT,PRIMARY KEY(device_id,play_id))STRICT
+table queues ON queues: CREATE TABLE queues(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,items TEXT NOT NULL,current_index INTEGER NOT NULL,position_ms INTEGER NOT NULL,position_at INTEGER NOT NULL,state TEXT NOT NULL,finished INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT,created_at INTEGER NOT NULL,created_by TEXT,lease_id TEXT,lease_device TEXT,lease_granted_at INTEGER,lease_expires_at INTEGER,station TEXT,played_at INTEGER,played_by TEXT,shuffle_ranks TEXT,repeat_mode TEXT NOT NULL DEFAULT 'off',playlist_id TEXT,album_id TEXT)STRICT
+table resume_log ON resume_log: CREATE TABLE resume_log(user_id TEXT NOT NULL,target_id TEXT NOT NULL,seq INTEGER NOT NULL,PRIMARY KEY(user_id,target_id))STRICT,WITHOUT ROWID
+table resume_points ON resume_points: CREATE TABLE resume_points(user_id TEXT NOT NULL,kind TEXT NOT NULL,target_id TEXT NOT NULL,song_id TEXT NOT NULL,idx INTEGER NOT NULL,position_ms INTEGER NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT,PRIMARY KEY(user_id,kind,target_id))STRICT
+table scans ON scans: CREATE TABLE scans(id INTEGER PRIMARY KEY,library_id TEXT,trigger TEXT NOT NULL,full INTEGER NOT NULL,state TEXT NOT NULL,started_at INTEGER,finished_at INTEGER,files_seen INTEGER NOT NULL DEFAULT 0,added INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL DEFAULT 0,removed INTEGER NOT NULL DEFAULT 0,revived INTEGER NOT NULL DEFAULT 0,errors TEXT NOT NULL DEFAULT '[]',warnings TEXT NOT NULL DEFAULT '[]')STRICT
+table song_artists ON song_artists: CREATE TABLE song_artists(song_id TEXT NOT NULL,artist_id TEXT NOT NULL,role INTEGER NOT NULL,pos INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(song_id,role,pos))STRICT
+table songs ON songs: CREATE TABLE songs(id TEXT PRIMARY KEY,album_id TEXT NOT NULL,library_id TEXT NOT NULL,path TEXT NOT NULL,path_noext TEXT NOT NULL,title TEXT NOT NULL,sort_key BLOB NOT NULL,title_key TEXT NOT NULL,disc INTEGER NOT NULL,track INTEGER,duration_ms INTEGER NOT NULL,mb_track_id TEXT NOT NULL DEFAULT '',content_hash TEXT NOT NULL,size_bytes INTEGER NOT NULL,mtime INTEGER NOT NULL,year INTEGER,doc TEXT NOT NULL,rg TEXT,rg_for TEXT,wf BLOB,wf_for TEXT,wf_want INTEGER NOT NULL DEFAULT 0,sig TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,hidden_at INTEGER)STRICT
+table units ON units: CREATE TABLE units(library_id TEXT NOT NULL,dir TEXT NOT NULL,fingerprint TEXT NOT NULL,PRIMARY KEY(library_id,dir))STRICT
+table uploaded_covers ON uploaded_covers: CREATE TABLE uploaded_covers(id TEXT PRIMARY KEY,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,data BLOB NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,generated INTEGER NOT NULL DEFAULT 0)STRICT
+table user_albums ON user_albums: CREATE TABLE user_albums(user_id TEXT NOT NULL,album_id TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 0,starred_at INTEGER,play_count INTEGER NOT NULL DEFAULT 0,last_played_at INTEGER,last_listened_at INTEGER,last_started_at INTEGER,ud_seq INTEGER NOT NULL,PRIMARY KEY(user_id,album_id))STRICT,WITHOUT ROWID
+table user_artists ON user_artists: CREATE TABLE user_artists(user_id TEXT NOT NULL,artist_id TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 0,starred_at INTEGER,play_count INTEGER NOT NULL DEFAULT 0,last_played_at INTEGER,last_started_at INTEGER,ud_seq INTEGER NOT NULL,PRIMARY KEY(user_id,artist_id))STRICT,WITHOUT ROWID
+table user_settings ON user_settings: CREATE TABLE user_settings(user_id TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(user_id,key))STRICT
+table user_songs ON user_songs: CREATE TABLE user_songs(user_id TEXT NOT NULL,song_id TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 0,starred_at INTEGER,play_count INTEGER NOT NULL DEFAULT 0,last_played_at INTEGER,ud_seq INTEGER NOT NULL,PRIMARY KEY(user_id,song_id))STRICT,WITHOUT ROWID
+table users ON users: CREATE TABLE users(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,is_admin INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL)STRICT
+column album_artists.0 album_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column album_artists.1 artist_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column album_artists.2 role INTEGER notnull=1 default=NULL pk=2 hidden=0
+column album_artists.3 pos INTEGER notnull=1 default=NULL pk=3 hidden=0
+column album_artists.4 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column albums.1 library_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.2 dir TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.3 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.4 sort_name TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.5 sort_key BLOB notnull=1 default=NULL pk=0 hidden=0
+column albums.6 letter TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.7 artist_sort_key BLOB notnull=1 default=NULL pk=0 hidden=0
+column albums.8 name_key TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.9 artist_key TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.10 mbid TEXT notnull=1 default='' pk=0 hidden=0
+column albums.11 ext_id TEXT notnull=1 default='' pk=0 hidden=0
+column albums.12 year INTEGER notnull=0 default=NULL pk=0 hidden=0
+column albums.13 release_sort TEXT notnull=1 default='' pk=0 hidden=0
+column albums.14 art_cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column albums.15 art_state TEXT notnull=0 default=NULL pk=0 hidden=0
+column albums.16 art_source TEXT notnull=1 default='' pk=0 hidden=0
+column albums.17 upload_cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column albums.18 song_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column albums.19 duration_ms INTEGER notnull=1 default=0 pk=0 hidden=0
+column albums.20 size_bytes INTEGER notnull=1 default=0 pk=0 hidden=0
+column albums.21 discs TEXT notnull=1 default='[]' pk=0 hidden=0
+column albums.22 doc TEXT notnull=1 default=NULL pk=0 hidden=0
+column albums.23 rg TEXT notnull=0 default=NULL pk=0 hidden=0
+column albums.24 rg_songs INTEGER notnull=1 default=0 pk=0 hidden=0
+column albums.25 sig TEXT notnull=1 default='' pk=0 hidden=0
+column albums.26 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column albums.27 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column albums.28 removed_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column albums.29 changed_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column artists.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column artists.1 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column artists.2 sort_name TEXT notnull=1 default=NULL pk=0 hidden=0
+column artists.3 sort_key BLOB notnull=1 default=NULL pk=0 hidden=0
+column artists.4 letter TEXT notnull=1 default=NULL pk=0 hidden=0
+column artists.5 key TEXT notnull=1 default=NULL pk=0 hidden=0
+column artists.6 mbid TEXT notnull=1 default='' pk=0 hidden=0
+column artists.7 ext_id TEXT notnull=1 default='' pk=0 hidden=0
+column artists.8 album_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column artists.9 song_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column artists.10 genres TEXT notnull=1 default='[]' pk=0 hidden=0
+column artists.11 sig TEXT notnull=1 default='' pk=0 hidden=0
+column artists.12 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column artists.13 removed_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column artists.14 changed_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column artists.15 upload_cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column artists.16 art_cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column artists.17 art_state TEXT notnull=0 default=NULL pk=0 hidden=0
+column artists.18 art_source TEXT notnull=1 default='' pk=0 hidden=0
+column artists.19 canonical_name TEXT notnull=1 default='' pk=0 hidden=0
+column artists.20 canonical_for TEXT notnull=1 default='' pk=0 hidden=0
+column autodj_dislikes.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column autodj_dislikes.1 station TEXT notnull=1 default=NULL pk=2 hidden=0
+column autodj_dislikes.2 album_id TEXT notnull=1 default=NULL pk=3 hidden=0
+column autodj_dislikes.3 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column autodj_served.0 user_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column autodj_served.1 station TEXT notnull=1 default=NULL pk=0 hidden=0
+column autodj_served.2 album_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column autodj_served.3 served_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column autodj_served.4 skipped_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column covers.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column covers.1 ext TEXT notnull=1 default=NULL pk=0 hidden=0
+column covers.2 mime TEXT notnull=1 default=NULL pk=0 hidden=0
+column covers.3 width INTEGER notnull=1 default=NULL pk=0 hidden=0
+column covers.4 height INTEGER notnull=1 default=NULL pk=0 hidden=0
+column covers.5 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column covers.6 accent TEXT notnull=0 default=NULL pk=0 hidden=0
+column covers.7 accent_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column covers.8 score REAL notnull=0 default=NULL pk=0 hidden=0
+column covers.9 eff REAL notnull=0 default=NULL pk=0 hidden=0
+column covers.10 jpeg_q INTEGER notnull=0 default=NULL pk=0 hidden=0
+column covers.11 halftone REAL notnull=0 default=NULL pk=0 hidden=0
+column covers.12 score_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column devices.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column devices.1 user_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column devices.2 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column devices.3 platform TEXT notnull=1 default='' pk=0 hidden=0
+column devices.4 app TEXT notnull=1 default='' pk=0 hidden=0
+column devices.5 app_version TEXT notnull=1 default='' pk=0 hidden=0
+column devices.6 token_hash BLOB notnull=0 default=NULL pk=0 hidden=0
+column devices.7 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column devices.8 last_seen_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column devices.9 label TEXT notnull=1 default='' pk=0 hidden=0
+column devices.10 name_reported INTEGER notnull=1 default=0 pk=0 hidden=0
+column devices.11 install_id TEXT notnull=1 default='' pk=0 hidden=0
+column devices.12 model TEXT notnull=1 default='' pk=0 hidden=0
+column devices.13 other_install_id TEXT notnull=1 default='' pk=0 hidden=0
+column devices.14 other_install_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column devices.15 kind_reported TEXT notnull=1 default='' pk=0 hidden=0
+column devices.16 can_play INTEGER notnull=1 default=0 pk=0 hidden=0
+column devices.17 app_name TEXT notnull=1 default='' pk=0 hidden=0
+column devices.18 signed_out_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column expected_changes.0 library_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column expected_changes.1 dir TEXT notnull=1 default=NULL pk=2 hidden=0
+column expected_changes.2 at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column idempotency.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column idempotency.1 key TEXT notnull=1 default=NULL pk=2 hidden=0
+column idempotency.2 body_hash TEXT notnull=1 default=NULL pk=0 hidden=0
+column idempotency.3 status INTEGER notnull=1 default=NULL pk=0 hidden=0
+column idempotency.4 response BLOB notnull=1 default=NULL pk=0 hidden=0
+column idempotency.5 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column imports.0 id INTEGER notnull=0 default=NULL pk=1 hidden=0
+column imports.1 at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column imports.2 source TEXT notnull=1 default=NULL pk=0 hidden=0
+column imports.3 target TEXT notnull=1 default='' pk=0 hidden=0
+column imports.4 album_id TEXT notnull=1 default='' pk=0 hidden=0
+column imports.5 kind TEXT notnull=1 default=NULL pk=0 hidden=0
+column imports.6 reason TEXT notnull=1 default='' pk=0 hidden=0
+column imports.7 trash TEXT notnull=1 default='' pk=0 hidden=0
+column libraries.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column libraries.1 last_scan_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column libraries.2 halted TEXT notnull=0 default=NULL pk=0 hidden=0
+column live_state.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column live_state.1 queue_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column live_state.2 set_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column live_state.3 last_player TEXT notnull=0 default=NULL pk=0 hidden=0
+column live_state.4 paused_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column live_state.5 player_state TEXT notnull=0 default=NULL pk=0 hidden=0
+column live_state.6 player_since INTEGER notnull=0 default=NULL pk=0 hidden=0
+column meta.0 key TEXT notnull=1 default=NULL pk=1 hidden=0
+column meta.1 value TEXT notnull=1 default=NULL pk=0 hidden=0
+column playlist_songs.0 playlist_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column playlist_songs.1 pos INTEGER notnull=1 default=NULL pk=2 hidden=0
+column playlist_songs.2 song_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column playlists.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column playlists.1 owner_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column playlists.2 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column playlists.3 comment TEXT notnull=1 default='' pk=0 hidden=0
+column playlists.4 public INTEGER notnull=1 default=0 pk=0 hidden=0
+column playlists.5 sort_key BLOB notnull=1 default=NULL pk=0 hidden=0
+column playlists.6 cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column playlists.7 version INTEGER notnull=1 default=NULL pk=0 hidden=0
+column playlists.8 updated_by TEXT notnull=0 default=NULL pk=0 hidden=0
+column playlists.9 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column playlists.10 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column playlists.11 removed_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column playlists.12 changed_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column playlists.13 gen_cover_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column playlists.14 gen_key TEXT notnull=0 default=NULL pk=0 hidden=0
+column plays.0 device_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column plays.1 play_id TEXT notnull=1 default=NULL pk=2 hidden=0
+column plays.2 user_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column plays.3 song_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column plays.4 played_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column plays.5 played_ms INTEGER notnull=1 default=NULL pk=0 hidden=0
+column plays.6 queue_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column plays.7 started_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column plays.8 source TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column queues.1 user_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column queues.2 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column queues.3 items TEXT notnull=1 default=NULL pk=0 hidden=0
+column queues.4 current_index INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.5 position_ms INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.6 position_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.7 state TEXT notnull=1 default=NULL pk=0 hidden=0
+column queues.8 finished INTEGER notnull=1 default=0 pk=0 hidden=0
+column queues.9 version INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.10 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.11 updated_by TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.12 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column queues.13 created_by TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.14 lease_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.15 lease_device TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.16 lease_granted_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column queues.17 lease_expires_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column queues.18 station TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.19 played_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column queues.20 played_by TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.21 shuffle_ranks TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.22 repeat_mode TEXT notnull=1 default='off' pk=0 hidden=0
+column queues.23 playlist_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.24 album_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column resume_log.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column resume_log.1 target_id TEXT notnull=1 default=NULL pk=2 hidden=0
+column resume_log.2 seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column resume_points.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column resume_points.1 kind TEXT notnull=1 default=NULL pk=2 hidden=0
+column resume_points.2 target_id TEXT notnull=1 default=NULL pk=3 hidden=0
+column resume_points.3 song_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column resume_points.4 idx INTEGER notnull=1 default=NULL pk=0 hidden=0
+column resume_points.5 position_ms INTEGER notnull=1 default=NULL pk=0 hidden=0
+column resume_points.6 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column resume_points.7 updated_by TEXT notnull=0 default=NULL pk=0 hidden=0
+column scans.0 id INTEGER notnull=0 default=NULL pk=1 hidden=0
+column scans.1 library_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column scans.2 trigger TEXT notnull=1 default=NULL pk=0 hidden=0
+column scans.3 full INTEGER notnull=1 default=NULL pk=0 hidden=0
+column scans.4 state TEXT notnull=1 default=NULL pk=0 hidden=0
+column scans.5 started_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column scans.6 finished_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column scans.7 files_seen INTEGER notnull=1 default=0 pk=0 hidden=0
+column scans.8 added INTEGER notnull=1 default=0 pk=0 hidden=0
+column scans.9 updated INTEGER notnull=1 default=0 pk=0 hidden=0
+column scans.10 removed INTEGER notnull=1 default=0 pk=0 hidden=0
+column scans.11 revived INTEGER notnull=1 default=0 pk=0 hidden=0
+column scans.12 errors TEXT notnull=1 default='[]' pk=0 hidden=0
+column scans.13 warnings TEXT notnull=1 default='[]' pk=0 hidden=0
+column song_artists.0 song_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column song_artists.1 artist_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column song_artists.2 role INTEGER notnull=1 default=NULL pk=2 hidden=0
+column song_artists.3 pos INTEGER notnull=1 default=NULL pk=3 hidden=0
+column song_artists.4 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column songs.1 album_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.2 library_id TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.3 path TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.4 path_noext TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.5 title TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.6 sort_key BLOB notnull=1 default=NULL pk=0 hidden=0
+column songs.7 title_key TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.8 disc INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.9 track INTEGER notnull=0 default=NULL pk=0 hidden=0
+column songs.10 duration_ms INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.11 mb_track_id TEXT notnull=1 default='' pk=0 hidden=0
+column songs.12 content_hash TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.13 size_bytes INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.14 mtime INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.15 year INTEGER notnull=0 default=NULL pk=0 hidden=0
+column songs.16 doc TEXT notnull=1 default=NULL pk=0 hidden=0
+column songs.17 rg TEXT notnull=0 default=NULL pk=0 hidden=0
+column songs.18 rg_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column songs.19 wf BLOB notnull=0 default=NULL pk=0 hidden=0
+column songs.20 wf_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column songs.21 wf_want INTEGER notnull=1 default=0 pk=0 hidden=0
+column songs.22 sig TEXT notnull=1 default='' pk=0 hidden=0
+column songs.23 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.24 updated_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.25 removed_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column songs.26 changed_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column songs.27 hidden_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column units.0 library_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column units.1 dir TEXT notnull=1 default=NULL pk=2 hidden=0
+column units.2 fingerprint TEXT notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column uploaded_covers.1 mime TEXT notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.2 width INTEGER notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.3 height INTEGER notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.4 data BLOB notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.5 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
+column uploaded_covers.6 accent TEXT notnull=0 default=NULL pk=0 hidden=0
+column uploaded_covers.7 accent_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column uploaded_covers.8 generated INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_albums.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column user_albums.1 album_id TEXT notnull=1 default=NULL pk=2 hidden=0
+column user_albums.2 rating INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_albums.3 starred_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_albums.4 play_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_albums.5 last_played_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_albums.6 last_listened_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_albums.7 last_started_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_albums.8 ud_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column user_artists.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column user_artists.1 artist_id TEXT notnull=1 default=NULL pk=2 hidden=0
+column user_artists.2 rating INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_artists.3 starred_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_artists.4 play_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_artists.5 last_played_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_artists.6 last_started_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_artists.7 ud_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column user_settings.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column user_settings.1 key TEXT notnull=1 default=NULL pk=2 hidden=0
+column user_settings.2 value TEXT notnull=1 default=NULL pk=0 hidden=0
+column user_songs.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
+column user_songs.1 song_id TEXT notnull=1 default=NULL pk=2 hidden=0
+column user_songs.2 rating INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_songs.3 starred_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_songs.4 play_count INTEGER notnull=1 default=0 pk=0 hidden=0
+column user_songs.5 last_played_at INTEGER notnull=0 default=NULL pk=0 hidden=0
+column user_songs.6 ud_seq INTEGER notnull=1 default=NULL pk=0 hidden=0
+column users.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
+column users.1 name TEXT notnull=1 default=NULL pk=0 hidden=0
+column users.2 password_hash TEXT notnull=1 default=NULL pk=0 hidden=0
+column users.3 is_admin INTEGER notnull=1 default=0 pk=0 hidden=0
+column users.4 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0

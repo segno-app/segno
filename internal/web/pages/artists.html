@@ -1,0 +1,16 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Artists</h1><p class="sub">{{len .D.Rows}} album artists{{if .D.Guests}} · {{.D.Guests}} more appear only as guests{{end}}</p></div>
+<nav class="seg" aria-label="Sort"><a href="/?sort=added">Recently added</a><a href="/?sort=az">A–Z</a><a href="/?sort=year">Release year</a><a href="/artists" aria-current="page">Artists</a></nav></div>
+<div class="row gap-12">
+<form class="field" method="get" action="/artists" role="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#85837D" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+<label for="af" class="sr">Filter artists</label><input id="af" name="f" type="search" value="{{.D.F}}" placeholder="Filter by name or alias" data-search></form>
+<nav class="letters" aria-label="Jump to letter"><a href="/artists" {{if not .D.Letter}}aria-current="page"{{end}}>All</a>{{range .D.Letters}}<a class="letter-dim" href="/artists?letter={{.}}" {{if eq . $.D.Letter}}aria-current="page"{{end}}>{{.}}</a>{{end}}</nav>
+</div>
+<div class="tablebox"><table class="minw-760"><thead><tr><th scope="col">Artist</th><th scope="col" class="num">Albums</th><th scope="col" class="num">EPs &amp; other</th><th scope="col" class="num">Album plays</th><th scope="col">Mean rating</th><th scope="col">Latest added</th></tr></thead>
+<tbody>{{range .D.Rows}}<tr>
+<td><a class="cell" href="/artists/{{.ID}}">{{if .Cover}}<img class="avatar" src="{{coverURL .Cover.ID 192}}" alt="">{{else}}<span class="avatar none">{{initials .Name}}</span>{{end}}<div><span class="fw-500">{{.Name}}</span>{{with .Aliases}}<small>{{.}}</small>{{end}}</div></a></td>
+<td class="num">{{.Albums}}</td><td class="num dim">{{if .Other}}{{.Other}}{{else}}—{{end}}</td><td class="num dim">{{.Plays}}</td>
+<td>{{if gt .Rating 0.0}}{{template "stars" (round .Rating)}} <span class="mono muted fs-12">{{printf "%.1f" .Rating}}</span>{{else}}<span class="muted fs-12">unrated</span>{{end}}</td>
+<td class="dim">{{.Latest}}</td></tr>{{else}}<tr><td colspan="6" class="muted">No artist matches.</td></tr>{{end}}</tbody></table></div>
+<p class="note">Artists without an image show their initials; open one to add an image.</p>
+</div>{{template "bottom" .}}

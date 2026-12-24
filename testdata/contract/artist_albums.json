@@ -1,0 +1,99 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "albums": [
+      {
+        "id": "al_A",
+        "name": "Broken",
+        "sortName": "Broken",
+        "sortKey": "B160517bd177116ff164c174f00000020002000200020002000200000020202020202",
+        "letter": "B",
+        "libraryId": "main",
+        "releaseKey": "07ffffffffecea7207ffffe5e3aabadff160517bd177116ff164c174f00000020002000200020002000200000020202020202",
+        "artistName": "Zeta",
+        "isCompilation": false,
+        "releaseDate": {
+          "year": 2001
+        },
+        "originalReleaseDate": null,
+        "genres": [
+          "Thrash"
+        ],
+        "tags": [
+          "American"
+        ],
+        "releaseTypes": [],
+        "recordLabel": null,
+        "catalogNumber": null,
+        "replayGain": null,
+        "media": null,
+        "edition": null,
+        "artists": [
+          {
+            "id": "ar_A",
+            "name": "Zeta"
+          }
+        ],
+        "credit": [
+          {
+            "text": "Zeta",
+            "artistId": "ar_A"
+          }
+        ],
+        "year": 2001,
+        "songCount": 1,
+        "durationMs": 500,
+        "discs": [
+          {
+            "disc": 1,
+            "title": null,
+            "songCount": 1,
+            "durationMs": 500
+          }
+        ],
+        "cover": null,
+        "accent": null,
+        "waveformsReady": 0,
+        "sizeBytes": 0,
+        "audioFormat": "FLAC 16/44.1",
+        "createdAt": "2026-11-10T12:00:00.000Z",
+        "updatedAt": "2026-11-10T12:00:00.000Z",
+        "userRating": 4,
+        "starredAt": null,
+        "playCount": 0,
+        "lastPlayedAt": null,
+        "lastListenedAt": null,
+        "lastStartedAt": null,
+        "appearsOn": false,
+        "progress": null,
+        "resume": null
+      }
+    ],
+    "artist": {
+      "id": "ar_A",
+      "name": "Zeta",
+      "sortName": "Zeta",
+      "sortKey": "Z1895164c181615ef00000020002000200020000002020202",
+      "letter": "Z",
+      "genres": [],
+      "albumCount": 1,
+      "releaseCount": 1,
+      "songCount": 1,
+      "accent": null,
+      "cover": null,
+      "userRating": 0,
+      "starredAt": null,
+      "playCount": 0,
+      "lastPlayedAt": null,
+      "meanRating": 4,
+      "ratedCount": 1,
+      "lastStartedAt": null,
+      "updatedAt": "2026-11-10T12:00:00.000Z"
+    }
+  }
+}

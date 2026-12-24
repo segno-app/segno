@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "album": {
+    "id": 12345,
+    "releaseType": 1,
+    "year": 1969,
+    "name": "Green River",
+    "credits": {
+      "artists": [
+        { "id": 1, "name": "Creedence Clearwater Revival" }
+      ],
+      "composers": [],
+      "conductor": [],
+      "dj": [],
+      "producer": [],
+      "remixedBy": [],
+      "with": [
+        { "id": 2, "name": "Guest Artist" }
+      ]
+    },
+    "tags": ["rock", "swamp.rock"],
+    "edition": {
+      "confirmed": true,
+      "title": "West German Edition",
+      "catalogueNumber": "FCD 8393-2",
+      "recordLabel": "Fantasy",
+      "media": "CD",
+      "year": 1987
+    }
+  },
+  "extra": {}
+}

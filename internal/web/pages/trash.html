@@ -1,0 +1,20 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Trash</h1><p class="sub">{{.D.All}} album {{if eq .D.All 1}}version{{else}}versions{{end}} · {{bytes .D.Size}} · each is kept for {{.D.Days}} days, then deleted for good</p></div></div>
+{{template "msg" .}}
+<nav class="chips" aria-label="Show"><a class="chip" href="/trash" {{if not .D.Show}}aria-current="true"{{end}}>All <span>{{.D.All}}</span></a><a class="chip" href="/trash?show=replaced" {{if eq .D.Show "replaced"}}aria-current="true"{{end}}>Replaced <span>{{.D.Replaced}}</span></a><a class="chip" href="/trash?show=deleted" {{if eq .D.Show "deleted"}}aria-current="true"{{end}}>Deleted <span>{{.D.Deleted}}</span></a></nav>
+<div class="stack">
+{{range .D.Rows}}<div class="box wraprow">
+{{if .CoverID}}<img class="thumb thumb-faded" src="{{coverURL .CoverID 192}}" alt="">{{else}}<span class="thumb sq-64"></span>{{end}}
+<div class="trash-main">
+<span class="fw-500">{{if .AlbumName}}{{if .Live}}<a href="/albums/{{.AlbumID}}">{{.AlbumName}}</a>{{else}}{{.AlbumName}}{{end}}{{else}}{{.Dir}}{{end}}</span>
+<span class="dim fs-13">{{.Artist}}{{with .Edition}} · {{.}}{{end}}</span>
+{{if or .Media (gt .Discs 1)}}<span class="row gap-6">{{with .Media}}<span class="tag">{{.}}</span>{{end}}{{if gt .Discs 1}}<span class="tag">{{.Discs}} discs</span>{{end}}</span>{{end}}
+<span class="mono muted fs-12">{{.Dir}} · {{.Tracks}} tracks · {{bytes .Size}}</span>
+<span class="row gap-10">{{if eq .Reason "deleted"}}<span class="pill bad">Deleted by you</span><span class="dim fs-13">Deleted from the album page on {{.At.Local.Format "Jan 2"}}</span>{{else}}<span class="pill warn">Replaced by an import</span><span class="dim fs-13">Replaced on {{.At.Local.Format "Jan 2"}} by the version now in the library</span>{{end}}</span>
+</div>
+<div class="trash-side"><span class="dim fs-13">{{daysLeft .Expires}} days left</span><div class="bar neutral" aria-hidden="true"><i style="width:{{leftPct .Expires}}%"></i></div><span class="muted fs-12">Trashed {{.At.Local.Format "Jan 2, 15:04"}}</span></div>
+<form method="post" action="/trash/restore"><input type="hidden" name="name" value="{{.Name}}"><button class="btn">{{if .Live}}Swap back{{else}}Restore{{end}}</button></form>
+</div>{{else}}<p class="note">The trash is empty.</p>{{end}}
+</div>
+<p class="note">Restoring a replaced version swaps it with the one in the library, so nothing is lost: the current copy goes to the trash in its place.</p>
+</div>{{template "bottom" .}}

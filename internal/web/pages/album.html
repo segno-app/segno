@@ -1,0 +1,29 @@
+{{template "top" .}}{{$a := .D.Album}}
+<div class="hero" {{with .D.Accent}}style="--tint: {{.}}"{{end}}><div class="wrap">
+<div class="toprow"><nav class="crumbs" aria-label="Breadcrumb"><a href="/">Albums</a>{{range $a.Artists}}<span aria-hidden="true">/</span><a href="/artists/{{.ID}}">{{.Name}}</a>{{end}}<span aria-hidden="true">/</span><span>{{$a.Name}}</span></nav>
+<a class="btn iconbtn" href="/albums/{{$a.ID}}/download" aria-label="Download zip · {{bytes $a.SizeBytes}}" title="Download zip · {{bytes $a.SizeBytes}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg></a>
+{{if .Admin}}<a class="btn iconbtn del" href="/albums/{{$a.ID}}/delete" aria-label="Delete album" title="Delete album… (to the trash for {{.D.TrashDays}} days)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></a>{{end}}</div>
+{{template "msg" .}}
+<div class="herorow">
+{{template "artmenu" (artMenu "album" $a.ID $a.Name $a.Cover 472 .D.CoverInfo .D.Accent (printf "/albums/%s" $a.ID) .Admin)}}
+<div class="heromain"><span class="kicker">{{.D.Kind}}{{with year $a}} · {{.}}{{end}}</span><h1 {{if gt (len $a.Name) 24}}class="long"{{end}}>{{$a.Name}}</h1>
+<div class="by">{{range $i, $r := $a.Artists}}{{if $i}} &amp; {{end}}<a href="/artists/{{$r.ID}}">{{$r.Name}}</a>{{end}}</div>
+<div class="row gap-14">{{template "stars" $a.UserRating}}<span class="dim fs-13">{{$a.PlayCount}} plays · last played {{day $a.LastPlayedAt}}</span></div>
+{{if .D.Head.Genres}}<div class="genres" aria-label="Genres">{{range .D.Head.Genres}}<a class="gtag" href="{{.Link}}">{{.V}}</a>{{end}}</div>{{end}}
+</div></div></div></div>
+<div class="wrap albumgrid">
+<section class="stack">
+<div class="secthead" id="tracks"><h2>Tracklist</h2><span>{{$a.SongCount}} tracks · {{dur $a.DurationMs}}{{if .D.HiddenN}} · {{.D.HiddenN}} hidden from apps{{end}}</span><span class="grow"></span>{{if and .Admin (not .D.Choose)}}<a class="btn small ghost" href="/albums/{{$a.ID}}?choose=1#tracks">Choose tracks…</a>{{end}}</div>
+{{if .D.Choose}}<form method="post" action="/albums/{{$a.ID}}/tracks" class="choose"><input type="hidden" name="do" value="choose">
+<p class="note">Ticked tracks are in the apps. Unticked ones stay in the library and on this page, but the apps leave them out of the album, search, playlists and queues. On an album with several discs, a disc’s box ticks or unticks all of its tracks.</p>{{end}}
+<div class="tablebox"><table class="tracks"><thead><tr>{{if .D.Choose}}<th class="w-56" scope="col">In apps</th>{{end}}<th class="w-48" scope="col">#</th><th scope="col">Title</th><th scope="col" class="wide">Rating</th><th scope="col" class="num wide">Plays</th><th scope="col" class="num">Length</th></tr></thead><tbody id="track-rows"{{if not .D.Choose}} data-live{{end}}>
+{{range .D.Discs}}{{$disc := .Disc}}{{if $.D.Multi}}<tr class="disc">{{if $.D.Choose}}<td><label class="tick" data-disc="{{.Disc}}" hidden><input type="checkbox" data-disc="{{.Disc}}" aria-label="All tracks of disc {{.Disc}} in apps"></label></td>{{end}}<td colspan="5">DISC {{.Disc}}{{with .Title}} · {{.}}{{end}}</td></tr>{{end}}
+{{range .Tracks}}{{$np := and $.Live.Playing (eq $.Live.SongID .ID)}}<tr id="t-{{.ID}}"{{if .Hidden}} class="hiddentrack"{{else if $np}} class="is-now"{{end}}>{{if $.D.Choose}}<td><label class="tick"><input type="checkbox" name="show" value="{{.ID}}" data-disc="{{$disc}}" {{if not .Hidden}}checked{{end}} aria-label="{{.Title}} in apps"></label></td>{{end}}<td class="mono muted fs-13">{{if $np}}<span role="img" aria-label="Playing on {{$.Live.Device}}" title="Playing on {{$.Live.Device}} · {{dur $.Live.PosMs}}">{{template "eq"}}</span>{{else}}{{with .Track}}{{.}}{{end}}{{end}}</td><td>{{.Title}}{{if .Hidden}} <span class="pill">Hidden</span>{{end}}{{if ne .ArtistName $a.ArtistName}}<br><small class="muted">{{.ArtistName}}</small>{{end}}</td><td class="wide">{{template "stars" .UserRating}}</td><td class="num wide">{{.PlayCount}}</td><td class="num dim">{{dur .DurationMs}}</td></tr>{{end}}{{end}}
+</tbody></table></div>
+{{if .D.Choose}}<div class="row gap-8"><button class="btn primary">Save</button><a class="btn ghost" href="/albums/{{$a.ID}}#tracks">Cancel</a></div></form>{{end}}</section>
+<aside class="albumside">
+<div class="sidecard"><h3>This copy</h3><div class="kv">{{with .D.Head.Media}}<span>Media</span><span class="row gap-6">{{template "mediaicon" $.D.Head.MediaIcon}}<a href="{{$.D.Head.MediaLink}}">{{.}}</a></span>{{end}}
+{{range .D.Facts}}<span>{{.K}}</span><span{{if and .Mono (not .S)}} class="mono"{{end}}>{{if .Link}}<a href="{{.Link}}">{{.V}}</a>{{else}}{{.V}}{{end}}{{with .S}}<small>{{.}}</small>{{end}}</span>{{end}}</div>
+{{if .D.Sidecar}}<details class="sidejson"><summary>segno.json</summary><div class="row jc-end"><button class="btn small ghost" data-copy="sidecar" hidden>Copy</button></div><pre id="sidecar">{{.D.Sidecar}}</pre></details>{{end}}</div>
+</aside>
+</div>{{template "bottom" .}}

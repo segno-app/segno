@@ -1,0 +1,87 @@
+{
+  "status": 202,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "commandId": "c_self",
+    "queueId": "q_1",
+    "outcome": "play_here",
+    "target": {
+      "deviceId": "22222222-0000-4000-8000-000000000022",
+      "deviceName": "Mac"
+    },
+    "lease": {
+      "leaseId": "ls_2",
+      "deviceId": "22222222-0000-4000-8000-000000000022",
+      "deviceName": "Mac",
+      "grantedAt": "2026-11-10T12:00:01.000Z",
+      "expiresAt": "2026-11-10T12:01:11.000Z",
+      "renewMs": 30000
+    },
+    "queue": {
+      "id": "q_1",
+      "name": "Queue",
+      "items": [
+        "so_1",
+        "so_2"
+      ],
+      "albumIds": [
+        "al_1",
+        "al_1"
+      ],
+      "itemCount": 2,
+      "currentIndex": 1,
+      "currentSongId": "so_2",
+      "positionMs": 0,
+      "positionAt": "2026-11-10T12:00:01.000Z",
+      "positionMsAt": 0,
+      "state": "playing",
+      "finished": false,
+      "version": 5,
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac"
+      },
+      "playedAt": "2026-11-10T12:00:01.000Z",
+      "playedBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "kind": "desktop"
+      },
+      "lease": {
+        "leaseId": "ls_2",
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "grantedAt": "2026-11-10T12:00:01.000Z",
+        "expiresAt": "2026-11-10T12:01:11.000Z",
+        "renewMs": 30000
+      },
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "createdBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac"
+      },
+      "shuffle": false,
+      "repeat": "off",
+      "now": {
+        "songId": "so_2",
+        "title": "B",
+        "artistName": "Beta",
+        "artistId": "ar_1",
+        "year": 2001,
+        "albumId": "al_1",
+        "albumName": "Double",
+        "cover": null,
+        "durationMs": 500,
+        "albumRating": 0,
+        "albumStarredAt": null,
+        "songRating": 0,
+        "songStarredAt": null
+      }
+    }
+  }
+}

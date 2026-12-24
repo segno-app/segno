@@ -1,0 +1,67 @@
+{
+  "status": 202,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "commandId": "c_off",
+    "queueId": "q_3",
+    "outcome": "applied",
+    "target": null,
+    "queue": {
+      "id": "q_3",
+      "name": "Queue",
+      "items": [
+        "so_1"
+      ],
+      "albumIds": [
+        "al_1"
+      ],
+      "itemCount": 1,
+      "currentIndex": 0,
+      "currentSongId": "so_1",
+      "positionMs": 0,
+      "positionAt": "2026-11-10T12:00:01.000Z",
+      "positionMsAt": 0,
+      "state": "paused",
+      "finished": false,
+      "version": 3,
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "33333333-0000-4000-8000-000000000033",
+        "deviceName": "Script"
+      },
+      "playedAt": "2026-11-10T12:00:01.000Z",
+      "playedBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel",
+        "kind": "phone"
+      },
+      "lease": null,
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "createdBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel"
+      },
+      "shuffle": false,
+      "repeat": "off",
+      "now": {
+        "songId": "so_1",
+        "title": "A",
+        "artistName": "Beta",
+        "artistId": "ar_1",
+        "year": 2001,
+        "albumId": "al_1",
+        "albumName": "Double",
+        "cover": null,
+        "durationMs": 500,
+        "albumRating": 0,
+        "albumStarredAt": null,
+        "songRating": 0,
+        "songStarredAt": null
+      }
+    }
+  }
+}

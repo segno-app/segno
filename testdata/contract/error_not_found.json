@@ -1,0 +1,16 @@
+{
+  "status": 404,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794132930123"
+  },
+  "body": {
+    "code": "not_found",
+    "detail": "No such endpoint.",
+    "instance": "/api/v1/nope",
+    "status": 404,
+    "title": "Not found",
+    "type": "urn:segno:problem:not_found"
+  }
+}

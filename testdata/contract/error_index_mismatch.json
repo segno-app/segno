@@ -1,0 +1,74 @@
+{
+  "status": 409,
+  "headers": {},
+  "body": {
+    "code": "index_mismatch",
+    "current": {
+      "albumIds": [
+        "al_1",
+        "al_1"
+      ],
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "createdBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel"
+      },
+      "currentIndex": 1,
+      "currentSongId": "so_B",
+      "finished": false,
+      "id": "q_1",
+      "itemCount": 2,
+      "items": [
+        "so_A",
+        "so_B"
+      ],
+      "lease": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel",
+        "expiresAt": "2026-11-10T12:01:11.000Z",
+        "grantedAt": "2026-11-10T12:00:01.000Z",
+        "leaseId": null,
+        "renewMs": 30000
+      },
+      "name": "Kitchen",
+      "now": {
+        "albumId": "al_1",
+        "albumName": "Double",
+        "albumRating": 0,
+        "albumStarredAt": null,
+        "artistId": "ar_1",
+        "artistName": "Beta",
+        "cover": null,
+        "durationMs": 500,
+        "songId": "so_B",
+        "songRating": 0,
+        "songStarredAt": null,
+        "title": "B",
+        "year": 2001
+      },
+      "playedAt": "2026-11-10T12:00:01.000Z",
+      "playedBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel",
+        "kind": "phone"
+      },
+      "positionAt": "2026-11-10T12:00:01.000Z",
+      "positionMs": 500,
+      "positionMsAt": 500,
+      "repeat": "off",
+      "shuffle": false,
+      "state": "playing",
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel"
+      },
+      "version": 2
+    },
+    "currentKind": "queue",
+    "instance": "/api/v1/live/edit",
+    "status": 409,
+    "title": "The song is not at that index",
+    "type": "urn:segno:problem:index_mismatch"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794132930123"
+  },
+  "body": {
+    "status": "starting",
+    "serverTime": "2026-11-08T10:15:30.123Z"
+  }
+}

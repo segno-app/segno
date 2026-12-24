@@ -1,0 +1,15 @@
+{
+  "status": 428,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "precondition_required",
+    "instance": "/api/v1/queues/q_2/playback",
+    "status": 428,
+    "title": "Segno-Lease required",
+    "type": "urn:segno:problem:precondition_required"
+  }
+}

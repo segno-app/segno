@@ -1,0 +1,101 @@
+# Segno configuration (/etc/segno/segno.toml). Read once at start: `sudo systemctl restart segno` after a change.
+# Every key is listed with its default. An unknown key is an error, so a typo stops the server instead of being ignored.
+# This file is a dpkg conffile: your edits are kept on upgrade. It is root:segno 0640 (the package sets that).
+
+# Name the clients and the web page show.
+server_name = "Segno"
+
+# Address and port to listen on (plain HTTP: keep it on the home network or a VPN). ":7440" = all interfaces.
+listen = ":7440"
+
+# Reverse proxies in front of Segno, by IP address or network. Only from these does Segno believe X-Forwarded-For (who is
+# signing in) and X-Forwarded-Proto (HTTPS). See "Behind a reverse proxy" in /usr/share/doc/segno/install.md.
+# trusted_proxies = ["127.0.0.1"]
+
+# The only place Segno writes besides a library it manages (REQ-FS-01): segno.db, backups/ (a copy every day,
+# 7 kept; pre-migrate-* and pre-upgrade-* copies are never pruned), artwork/ and cache/ (renditions, transcodes).
+# Required, absolute. The package creates it (owner segno, 0750) on install and upgrade.
+data_dir = "/opt/segno"
+
+# Size limit of the Opus transcode cache in data_dir/cache/transcodes (MiB, least recently used goes first).
+transcode_cache_mib = 2048
+
+# Local time (HH:MM) of the daily database backup, the pruning and the integrity check.
+daily_at = "04:00"
+
+# Computed loudness gain with rsgain (when installed). false = only the gain in the tags (for test servers that
+# rescan often; rsgain is slow).
+gain = true
+
+# Inbox (Segno manages the library): an album folder put here is moved into the [[library]] below once nothing in it
+# has changed for inbox_settle_seconds. The inbox and the library must be on the same filesystem (albums are
+# moved with a rename). Hardlink albums into the inbox so your originals and their file dates stay (Segno never
+# changes file contents): `(umask 002; cp -rl --no-preserve=mode album /srv/segno/inbox/)`, not `cp -al` (that keeps
+# the originals' folder group and mode, and Segno cannot move the folder). The segno user needs write access to the
+# inbox and library and read access to your files; see /usr/share/doc/segno/install.md. Required: Segno does not
+# start without an inbox (there is no read-only library mode, REQ-FS-01).
+inbox = "/srv/segno/inbox"
+inbox_settle_seconds = 60
+
+# Segno Connect: a paused device keeps Play for this many minutes, then Play plays where it is pressed.
+# resume_window_minutes = 10
+
+# Library root: exactly one, the one Segno manages; it must exist (Segno does not create it, so it
+# never lands on the system disk while the music disk is not mounted). The id is kept when the path moves: never
+# change it, clients keep it ([a-z0-9_-], 1-32). name is shown to clients.
+[[library]]
+id = "music"
+name = "Music"
+path = "/srv/segno/music"
+
+# External tools. Empty (the default) = looked up on PATH (/usr/local/bin:/usr/bin:/bin in the systemd unit).
+# ffmpeg and ffprobe are required; without ImageMagick 7 (magick) covers are served as originals only and there are
+# no accents; without rsgain gain comes from the tags.
+[tools]
+# ffmpeg = "/usr/bin/ffmpeg"
+# ffprobe = "/usr/bin/ffprobe"
+# magick = "/usr/bin/magick"
+# rsgain = "/usr/bin/rsgain"
+
+# Artwork: where album covers and artist images come from (details: /usr/share/doc/segno/providers.md).
+#
+#   provider  images           by default
+#   local     album covers     on: the cover in the album folder, or the one embedded in the music
+#   deezer    album covers     on, only when the album has no cover of its own
+#   itunes    album covers     on, only when the album has no cover of its own (Apple)
+#   deezer    artist images    on
+#   tracker   covers, artists  off, see the end of this file
+#
+# Deezer and Apple get artist names and album titles, as search words, and see the server's internet address. They need
+# no account or key. To use local covers only, put a # before every line of the deezer and itunes blocks below and
+# restart: existing images stay, but new albums without a cover of their own and new artists then have none, unless you
+# upload one on the web pages.
+#
+# Each block below switches one provider on, at most once per kind. All providers with role "main" (the default) are
+# asked and the best image wins; those with role "fallback" only when no main one had a usable image.
+[[artwork.album.provider]]
+builtin = "local"
+
+[[artwork.album.provider]]
+builtin = "deezer"
+role = "fallback"
+
+[[artwork.album.provider]]
+builtin = "itunes"
+role = "fallback"
+
+[[artwork.artist.provider]]
+builtin = "deezer"
+
+# A Gazelle tracker you have an account on, off by default. Remove the # to switch it on, and put its API key into
+# /etc/segno/env (SEGNO_TRACKER_API_KEY=...), not here. It does two things:
+# - Album details: an album folder put into the inbox with "-" and its torrent id at the end of the name, such as
+#   "Artist - Album (2023) [FLAC]-12345", gets a segno.json from the tracker before it is imported. This needs only
+#   [tracker] and the key.
+# - Images, for albums and artists whose segno.json has the tracker's ids: the two provider blocks.
+# [tracker]
+# url = "https://tracker.example"
+# [[artwork.album.provider]]
+# builtin = "tracker"
+# [[artwork.artist.provider]]
+# builtin = "tracker"

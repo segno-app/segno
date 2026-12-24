@@ -1,0 +1,7 @@
+.DS_Store
+/segno
+/bin/
+/dist/
+# Whoever works here with agents may keep rules of their own beside AGENTS.md.
+/AGENTS.local.md
+/.claude/

@@ -1,0 +1,15 @@
+{
+  "status": 400,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "cannot_play",
+    "instance": "/api/v1/live/transfer",
+    "status": 400,
+    "title": "That device does not play audio",
+    "type": "urn:segno:problem:cannot_play"
+  }
+}

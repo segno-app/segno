@@ -1,0 +1,18 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "accepted": 0,
+    "duplicates": 0,
+    "rejected": [
+      {
+        "code": "below_threshold",
+        "playId": "p_low"
+      }
+    ]
+  }
+}

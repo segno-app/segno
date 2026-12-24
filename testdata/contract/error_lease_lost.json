@@ -1,0 +1,23 @@
+{
+  "status": 409,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "lease_lost",
+    "instance": "/api/v1/queues/q_1/playback",
+    "lease": {
+      "leaseId": null,
+      "deviceId": "11111111-0000-4000-8000-000000000011",
+      "deviceName": "Phone",
+      "grantedAt": "2026-11-10T12:00:01.000Z",
+      "expiresAt": "2026-11-10T12:01:11.000Z",
+      "renewMs": 30000
+    },
+    "status": 409,
+    "title": "The lease expired or was taken over",
+    "type": "urn:segno:problem:lease_lost"
+  }
+}

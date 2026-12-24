@@ -1,0 +1,17 @@
+{
+  "status": 202,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "commandId": "c_next",
+    "queueId": "q_1",
+    "outcome": "sent",
+    "target": {
+      "deviceId": "22222222-0000-4000-8000-000000000022",
+      "deviceName": "Mac"
+    }
+  }
+}

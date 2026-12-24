@@ -1,0 +1,30 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Statistics</h1><p class="sub">Your library in numbers. Hover a bar for the exact value; each chart also opens as a table.</p></div></div>
+<div class="cards kpis">{{range .D.KPIs}}<div class="box"><h3>{{.Label}}</h3><span class="big">{{.Value}}</span>{{with .Sub}}<span class="muted fs-12">{{.}}</span>{{end}}</div>{{end}}</div>
+<div class="twocol">
+<section class="box"><h3>Albums by rating</h3><div class="chart">{{range .D.Ratings}}<div class="hbar" title="{{.Label}}: {{.Value}} albums"><span class="{{if eq .Label "Unrated"}}dim{{else}}warn{{end}}">{{.Label}}</span><span class="track"><i style="width:{{.Pct}}%;{{if eq .Label "Unrated"}}background:#5C5E66{{end}}"></i></span><span class="v">{{.Value}}</span></div>{{end}}</div>
+{{template "asTable" .D.Ratings}}</section>
+<section class="box"><h3>Albums by decade (original release)</h3><div class="vbars">{{range .D.Decades}}<div title="{{.Sub}}: {{.Value}} albums"><span>{{.Value}}</span><i style="height:{{.Pct}}%"></i><span>{{.Label}}</span></div>{{else}}<p class="note">No years known.</p>{{end}}</div>
+{{template "asTable" .D.Decades}}</section>
+</div>
+<div class="twocol">
+<section class="box"><div class="row jc-between"><h3>Favourite artists</h3>
+<nav class="seg" aria-label="Rank by"><a href="/stats?by=plays" {{if eq .D.By "plays"}}aria-current="page"{{end}}>Plays</a><a href="/stats?by=mean" {{if eq .D.By "mean"}}aria-current="page"{{end}}>Mean rating</a><a href="/stats?by=median" {{if eq .D.By "median"}}aria-current="page"{{end}}>Median rating</a></nav></div>
+<div class="chart">{{range .D.Fav}}<div class="hbar" title="{{.Label}}: {{.Value}}{{with .Sub}} ({{.}}){{end}}"><a href="{{.Link}}">{{.Label}}</a><span class="track"><i style="width:{{.Pct}}%"></i></span><span class="v">{{.Value}}</span></div>{{else}}<p class="note">Nothing yet.</p>{{end}}</div>
+{{template "asTable" .D.Fav}}</section>
+<section class="box"><h3>Best rated artists <span class="muted fw-400">(at least 2 rated albums)</span></h3>
+<div class="tablebox b-0"><table><tbody>{{range $i, $b := .D.Best}}<tr><td class="mono muted w-32">{{add $i 1}}</td><td><a href="{{$b.Link}}">{{$b.Label}}</a><br><small class="muted">{{$b.Sub}}</small></td><td>{{template "stars" (round $b.N)}}</td><td class="num">{{$b.Value}}</td></tr>{{else}}<tr><td class="muted">No artist has two rated albums yet.</td></tr>{{end}}</tbody></table></div></section>
+</div>
+<div class="twocol">
+<section class="box"><h3>Most played albums</h3>
+<div class="tablebox b-0"><table><tbody>{{range $i, $a := .D.Top}}<tr><td class="mono muted w-32">{{add $i 1}}</td><td><a class="cell" href="/albums/{{$a.ID}}">{{if $a.Cover}}<img class="thumb" src="{{coverURL $a.Cover.ID 192}}" alt="">{{else}}<span class="thumb"></span>{{end}}<div><span>{{$a.Name}}</span><small>{{$a.ArtistName}}</small></div></a></td><td class="num">{{$a.PlayCount}}</td></tr>{{else}}<tr><td class="muted">No plays yet.</td></tr>{{end}}</tbody></table></div></section>
+<div class="stack-18">
+<section class="box"><h3>Albums by media</h3><div class="chart">{{range .D.Media}}<div class="hbar" title="{{.Label}}: {{.Value}} albums">{{if .Link}}<a href="{{.Link}}">{{.Label}}</a>{{else}}<span class="dim">{{.Label}}</span>{{end}}<span class="track"><i style="width:{{.Pct}}%"></i></span><span class="v">{{.Value}}</span></div>{{end}}</div>
+{{template "asTable" .D.Media}}</section>
+<section class="box"><h3>Audio quality</h3><div class="chart">{{range .D.Quality}}<div class="hbar" title="{{.Label}}: {{.Value}} tracks"><span>{{.Label}}</span><span class="track"><i style="width:{{.Pct}}%"></i></span><span class="v">{{.Value}}</span></div>{{end}}</div>
+{{template "asTable" .D.Quality}}</section>
+</div>
+</div>
+</div>{{template "bottom" .}}
+
+{{define "asTable"}}{{if .}}<details><summary class="muted more-toggle">Show as table</summary><table><tbody>{{range .}}<tr><td>{{.Label}}</td><td class="num">{{.Value}}</td></tr>{{end}}</tbody></table></details>{{end}}{{end}}

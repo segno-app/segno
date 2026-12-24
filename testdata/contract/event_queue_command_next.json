@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "action": "next",
+      "args": {},
+      "commandId": "c_next",
+      "expiresAt": "2026-11-10T12:00:06.000Z",
+      "from": {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone"
+      },
+      "lease": null,
+      "playback": null,
+      "queueId": "q_1"
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "queue.command"
+  }
+}

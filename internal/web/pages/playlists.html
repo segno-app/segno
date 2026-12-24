@@ -1,0 +1,26 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Playlists</h1><p class="sub">{{len .D.Rows}} {{if eq (len .D.Rows) 1}}playlist{{else}}playlists{{end}}. The apps create and edit them; here you can look, play, set a picture and clean up.</p></div></div>
+{{template "msg" .}}
+{{/* One card per playlist, the Queues pattern: the whole header row folds the tracks open; the icon
+buttons sit outside the <details>, laid over the row's right end, so they never fold it. */}}
+<div class="stack" id="playlists">
+{{range .D.Rows}}<div class="qwrap"><details class="box qcard" data-show="{{.ID}}" {{if eq $.D.Show .ID}}open{{end}}>
+<summary class="qhead plhead"><span class="fold" aria-hidden="true">{{template "chev"}}</span>
+<span class="pltile{{if .Transparent}} bare{{end}}">{{if .Picture}}<img src="{{coverURL .Picture 192}}" alt="">{{end}}</span>
+<span class="queue-main"><span class="queue-title">{{.Name}}</span>
+<span class="dim fs-13">{{.Tracks}} {{if eq .Tracks 1}}track{{else}}tracks{{end}} · {{hours .Dur}} · updated {{.Updated}}</span></span>
+{{if not .Public}}<span class="pill">Private</span>{{end}}</summary>
+{{if .Songs}}<div class="lrows">{{range $i, $s := .Songs}}<div class="lrow static"><span class="n"><span class="num">{{add $i 1}}</span></span>{{template "lcols" $s}}</div>{{end}}</div>{{end}}
+</details>
+<div class="row qactions">
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="load"><input type="hidden" name="playlistId" value="{{.ID}}"><button class="qbtn" title="Play (make live)" aria-label="Play {{.Name}}">{{template "playicon"}}</button></form>
+{{if .Mine}}{{if .Cover}}<details class="output picmenu"><summary class="qbtn" title="Picture" aria-label="Picture of {{.Name}}">{{template "picicon"}}</summary>
+<div class="menu" role="menu">
+<form method="post" action="/playlists/cover" enctype="multipart/form-data" data-autosubmit><input type="hidden" name="id" value="{{.ID}}"><label class="orow" role="menuitem"><span class="oname"><span>Set picture…</span></span><input class="sr" type="file" name="image" accept="image/jpeg,image/png"></label><noscript><button class="btn small">Upload</button></noscript></form>
+<form method="post" action="/playlists/cover"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="remove" value="1"><button class="orow" role="menuitem"><span class="oname"><span>Remove picture</span></span></button></form>
+</div></details>{{else}}<form class="inline" method="post" action="/playlists/cover" enctype="multipart/form-data" data-autosubmit><input type="hidden" name="id" value="{{.ID}}"><label class="qbtn" title="Set picture" aria-label="Set a picture for {{.Name}}">{{template "picicon"}}<input class="sr" type="file" name="image" accept="image/jpeg,image/png"></label><noscript><button class="btn small">Upload</button></noscript></form>{{end}}
+<form method="post" action="/playlists/delete" data-confirm="Delete the playlist “{{.Name}}”?"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button class="qbtn del" title="Delete" aria-label="Delete {{.Name}}">{{template "trashicon"}}</button></form>{{end}}
+</div></div>
+{{else}}<p class="note">No playlists yet.</p>{{end}}
+</div>
+</div>{{template "bottom" .}}

@@ -1,0 +1,33 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Library</h1><p class="sub">{{.D.Summary}}</p></div>
+<nav class="seg" aria-label="Sort">
+<a href="/?sort=added{{with .D.Type}}&amp;type={{.}}{{end}}" {{if eq .D.Sort "added"}}aria-current="page"{{end}}>Recently added</a>
+<a href="/?sort=az{{with .D.Type}}&amp;type={{.}}{{end}}" {{if eq .D.Sort "az"}}aria-current="page"{{end}}>A–Z</a>
+<a href="/?sort=year{{with .D.Type}}&amp;type={{.}}{{end}}" {{if eq .D.Sort "year"}}aria-current="page"{{end}}>Release year</a>
+<a href="/artists">Artists</a>
+</nav></div>
+<form class="stack-14" method="get" action="/" role="search">
+<label for="q" class="sr">Search the library</label>
+<div class="bigsearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#85837D" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+<input id="q" name="q" type="search" value="{{.Q}}" placeholder="Search artists, albums, tracks…" data-search><span class="kbd" aria-hidden="true">/</span></div>
+<p class="note">Filters: <a class="mono" href="/?q=media:cd">media:cd</a> · <a class="mono" href="/?q=media:vinyl">media:vinyl</a> · <span class="mono">label:"century media"</span> · <span class="mono">genre:thrash</span> · <span class="mono">tag:american</span> · <span class="mono">year:1969</span> or <span class="mono">year:1990-1999</span>, combined with words.</p>
+</form>
+{{if .Q}}
+{{if .D.Artists}}<section class="group"><header><h2>Artists</h2><span>{{len .D.Artists}}</span></header>
+<div class="tablebox"><table><tbody>{{range .D.Artists}}<tr><td><a class="cell" href="/artists/{{.ID}}">{{if .Cover}}<img class="avatar" src="{{coverURL .Cover.ID 192}}" alt="">{{else}}<span class="avatar none">{{initials .Name}}</span>{{end}}<div><span>{{.Name}}</span><small>{{.AlbumCount}} albums</small></div></a></td></tr>{{end}}</tbody></table></div></section>{{end}}
+<section class="group"><header><h2>Albums</h2><span>{{len .D.Found}}</span></header>
+{{if .D.Found}}<div class="grid">{{range .D.Found}}{{template "card" .}}{{end}}</div>{{else}}<p class="note">No album matches “{{.Q}}”.</p>{{end}}</section>
+{{if .D.Songs}}<section class="group"><header><h2>Tracks</h2><span>{{len .D.Songs}}</span></header>
+<div class="tablebox"><table><tbody>{{range .D.Songs}}<tr><td><a href="/albums/{{.AlbumID}}">{{.Title}}</a></td><td class="dim">{{.ArtistName}}</td><td class="dim">{{.AlbumName}}</td><td class="num">{{dur .DurationMs}}</td></tr>{{end}}</tbody></table></div></section>{{end}}
+{{else}}
+<nav class="chips" aria-label="Release type">
+<a class="chip" href="/?sort={{.D.Sort}}" {{if not .D.Type}}aria-current="true"{{end}}>All types</a>
+{{range .D.Types}}<a class="chip" href="/?sort={{$.D.Sort}}&amp;type={{.Key}}" {{if eq .Key $.D.Type}}aria-current="true"{{end}}>{{.Label}} <span>{{.N}}</span></a>{{end}}
+</nav>
+{{range .D.Groups}}<section class="group"><header><h2>{{.Label}}</h2><span>{{.Sub}}</span></header>
+<div class="grid">{{range .Items}}{{template "card" .}}{{end}}</div></section>
+{{else}}<p class="banner">The library is empty.{{if $.Admin}} Drop album folders into the inbox ({{$.D.Inbox}}).{{end}}</p>{{end}}
+{{end}}
+</div>{{template "bottom" .}}
+
+{{define "card"}}<div class="card"><a class="cardlink" href="/albums/{{.ID}}">{{template "albumcover" .}}<span class="t">{{.Name}}</span></a><span class="a">{{if .Artists}}{{range $i, $r := .Artists}}{{if $i}} &amp; {{end}}<a href="/artists/{{$r.ID}}">{{$r.Name}}</a>{{end}}{{else}}{{.ArtistName}}{{end}}</span><span class="m">{{cardMeta .}}</span></div>{{end}}

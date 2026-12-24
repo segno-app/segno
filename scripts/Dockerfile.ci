@@ -1,0 +1,9 @@
+# CI image: Debian 13 (trixie) with Go and the tools from Debian's own packages, the same as on an installed server (ADR-10).
+FROM golang:1.27.5-trixie
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg imagemagick rsgain \
+ && rm -rf /var/lib/apt/lists/*
+RUN useradd -m ci && mkdir -p /home/ci/.cache && chown ci:ci /home/ci/.cache
+# Non-root, so tests that rely on file permissions (read-only library roots, REQ-FS-01) mean something.
+USER ci
+WORKDIR /src

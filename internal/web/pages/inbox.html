@@ -1,0 +1,26 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Inbox</h1>
+<p class="sub"><span class="ok" aria-hidden="true">●</span> Watching <span class="mono c-text">{{.D.Dir}}</span> · a folder is imported once it has been quiet for {{.D.Settle}} s</p></div></div>
+{{template "msg" .}}
+<section class="stack" id="inbox-waiting" data-live><div class="secthead"><h2>Waiting in the inbox</h2><span>{{len .D.Waiting}}</span></div>
+{{range .D.Waiting}}<div class="box" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:14px;{{if .Failed}}border-color:#5A2A28{{end}}">
+<div class="inbox-main"><span class="fw-500">{{.Dir}}</span>
+{{if .Failed}}<span class="bad fs-13">Not imported: {{.Failed}}</span>
+{{else if eq .State "paused"}}<span class="dim fs-13">{{.Files}} files · waits until the library's files are there again</span>
+{{else if eq .State "importing"}}<span class="dim fs-13">{{.Files}} files · moving into the library now</span><div class="bar mw-320" aria-hidden="true"><i class="w-full"></i></div>
+{{else if eq .State "ready"}}<span class="dim fs-13">{{.Files}} files · settled, imports in a moment</span><div class="bar mw-320" aria-hidden="true"><i class="w-full"></i></div>
+{{else}}<span class="dim fs-13">{{.Files}} files · <span data-left="{{.Left.Milliseconds}}" data-zero="settled, imports in a moment">imports in about <span data-left="{{.Left.Milliseconds}}">{{printf "%.0f" .Left.Seconds}}</span> s</span></span><div class="bar mw-320" aria-hidden="true"><i style="width:{{.Settled}}%" data-left="{{.Left.Milliseconds}}" data-total="{{$.D.Settle}}000"></i></div>{{end}}</div>
+{{if .Failed}}<form method="post" action="/inbox/retry"><input type="hidden" name="dir" value="{{.Dir}}"><button class="btn">Retry</button></form>
+{{else if eq .State "paused"}}<span class="pill bad">Paused</span>
+{{else if eq .State "importing"}}<span class="pill ok">Importing</span>
+{{else if eq .State "ready"}}<span class="pill info">Waiting to import</span>
+{{else}}<span class="pill warn" data-left="{{.Left.Milliseconds}}" data-zero="Waiting to import">Settling</span>{{end}}
+</div>{{else}}<p class="note">Nothing waiting.</p>{{end}}</section>
+<section class="stack"><div class="secthead"><h2>Import history</h2><span>last 200</span></div>
+<div class="tablebox"><table class="minw-720"><thead><tr><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">Album</th><th scope="col">From</th></tr></thead><tbody id="inbox-rows" data-live>
+{{range .D.Rows}}<tr><td class="dim nowrap">{{.At}}</td>
+<td><span class="pill {{if eq .Kind "new"}}ok{{else if eq .Kind "replaced"}}warn{{else if eq .Kind "failed"}}bad{{else if eq .Kind "deleted"}}bad{{else}}info{{end}}">{{title .Kind}}</span></td>
+<td>{{if .Album}}<a href="/albums/{{.AlbumID}}">{{.Album}}</a>{{else}}{{.AlbumID}}{{end}}{{if .Reason}}<br><small class="bad">{{.Reason}}</small>{{end}}{{if .Trash}}<br><small class="muted">{{if eq .Kind "deleted"}}moved to{{else}}older copy moved to{{end}} {{.Trash}}</small>{{end}}</td>
+<td class="mono muted fs-125">{{.Source}}</td></tr>{{else}}<tr><td colspan="4" class="muted">No imports yet.</td></tr>{{end}}
+</tbody></table></div></section>
+</div>{{template "bottom" .}}

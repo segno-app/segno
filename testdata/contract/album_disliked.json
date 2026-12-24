@@ -1,0 +1,17 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "album": {
+      "id": "al_DOUBLE",
+      "name": "Double"
+    },
+    "dislikedStations": [
+      "liked"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Before an upgrade: a copy of the database with the installed binary and config, so a downgrade can go back to it.
+# A server that is not configured yet (or a failing backup) never stops the upgrade.
+set -e
+if [ "$1" = upgrade ] && [ -x /usr/bin/segno ] && [ -f /etc/segno/segno.toml ]; then
+	data=$(sed -n 's/^[[:space:]]*data_dir[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' /etc/segno/segno.toml | head -n 1)
+	data=${data:-/opt/segno}
+	if [ -f "$data/segno.db" ] && getent passwd segno >/dev/null; then
+		bak="$data/backups/pre-upgrade-$2-$(date -u +%Y%m%dT%H%M%SZ).db" # always dated: the newest is the one to restore
+		if runuser -u segno -- sh -c 'umask 027 && mkdir -p "$1" && SEGNO_CONFIG=/etc/segno/segno.toml /usr/bin/segno backup "$2"' \
+			sh "$data/backups" "$bak"; then
+			echo "segno: database copied to $bak"
+		else
+			echo "segno: warning: no pre-upgrade backup (see above); continuing" >&2
+		fi
+	fi
+fi
+exit 0

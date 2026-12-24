@@ -1,0 +1,98 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "playlist": {
+      "id": "pl_A",
+      "name": "Mix",
+      "comment": "",
+      "owner": {
+        "id": "u_1",
+        "name": "alice"
+      },
+      "public": false,
+      "readOnly": false,
+      "songCount": 1,
+      "durationMs": 500,
+      "cover": null,
+      "mosaic": [],
+      "accent": null,
+      "version": 1,
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel"
+      },
+      "songIds": [
+        "so_A"
+      ]
+    },
+    "songs": [
+      {
+        "id": "so_A",
+        "title": "Z",
+        "albumId": "al_A",
+        "albumName": "Broken",
+        "sortTitle": "Z",
+        "artistName": "Zeta",
+        "albumArtistName": "Zeta",
+        "discSubtitle": null,
+        "sampleCount": 22050,
+        "genres": [],
+        "tags": [],
+        "file": {
+          "suffix": "flac",
+          "contentType": "audio/flac",
+          "codec": "flac",
+          "bitRate": 0,
+          "bitDepth": 16,
+          "sampleRate": 44100,
+          "channels": 2,
+          "sizeBytes": 0,
+          "contentHash": 0
+        },
+        "replayGain": {
+          "trackGainDb": null,
+          "trackPeak": null,
+          "albumGainDb": null,
+          "albumPeak": null
+        },
+        "artists": [
+          {
+            "id": "ar_A",
+            "name": "Zeta"
+          }
+        ],
+        "albumArtists": [
+          {
+            "id": "ar_A",
+            "name": "Zeta"
+          }
+        ],
+        "credit": [
+          {
+            "text": "Zeta",
+            "artistId": "ar_A"
+          }
+        ],
+        "track": 1,
+        "disc": 1,
+        "durationMs": 500,
+        "year": 2001,
+        "cover": null,
+        "waveform": null,
+        "createdAt": "2026-11-10T12:00:00.000Z",
+        "updatedAt": "2026-11-10T12:00:00.000Z",
+        "userRating": 0,
+        "starredAt": null,
+        "playCount": 0,
+        "lastPlayedAt": null
+      }
+    ]
+  }
+}

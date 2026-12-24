@@ -1,0 +1,42 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "phase": "changes",
+    "changes": [
+      {
+        "op": "upsert",
+        "type": "userdata",
+        "id": "album:al_A",
+        "data": {
+          "rating": 4,
+          "starredAt": null,
+          "playCount": 0,
+          "lastPlayedAt": null,
+          "lastListenedAt": null,
+          "lastStartedAt": null
+        }
+      },
+      {
+        "op": "upsert",
+        "type": "userdata",
+        "id": "artist:ar_A",
+        "data": {
+          "rating": 0,
+          "starredAt": null,
+          "playCount": 0,
+          "lastPlayedAt": null,
+          "meanRating": 4,
+          "ratedCount": 1,
+          "lastStartedAt": null
+        }
+      }
+    ],
+    "cursor": 0,
+    "hasMore": false
+  }
+}

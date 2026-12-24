@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in · Segno</title>
+<link rel="stylesheet" href="{{asset "segno.css"}}">
+<link rel="icon" href="/static/segno.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"></head><body>
+<form class="login" method="post" action="/login">{{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}<h1 class="title fs-40">segno</h1><p class="sub">{{.Name}}</p>
+{{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
+<label>User <input name="username" autocomplete="username" autofocus></label><label>Password <input name="password" type="password" autocomplete="current-password"></label>
+<button class="btn primary jc-center">Sign in</button></form></body></html>

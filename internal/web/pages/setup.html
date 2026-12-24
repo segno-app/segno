@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Create the admin · Segno</title>
+<link rel="stylesheet" href="{{asset "segno.css"}}">
+<link rel="icon" href="/static/segno.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png"></head><body>
+<form class="login" method="post" action="/setup"><h1 class="title fs-40">segno</h1><p class="sub">{{.Name}}</p>
+<p>Welcome. Create the admin account to sign in.</p>
+{{if .Error}}<p class="banner bad" role="alert">{{.Error}}</p>{{end}}
+<label>User <input name="username" autocomplete="username" value="{{.User}}" maxlength="64" required autofocus></label>
+<label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+<label>Password again <input name="password2" type="password" autocomplete="new-password" minlength="8" required></label>
+<button class="btn primary jc-center">Create admin</button></form></body></html>

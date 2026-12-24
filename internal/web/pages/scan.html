@@ -1,0 +1,8 @@
+{{template "top" .}}<div class="wrap">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/overview">Overview</a><span aria-hidden="true">/</span><span>Scan {{.D.ID}}</span></nav>
+<div class="head"><div><h1 class="title">Scan {{.D.ID}}</h1><p class="sub" id="scan-sum" data-live>{{.D.Trigger}}{{if .D.Full}}, full{{end}} · {{.D.State}} · {{.D.FilesSeen}} files · +{{.D.Added}} ~{{.D.Updated}} −{{.D.Removed}}{{if .D.Revived}} · {{.D.Revived}} back{{end}}</p></div></div>
+<section class="stack"><div class="secthead"><h2>Errors</h2><span>{{len .D.Errors}}</span></div>
+<div class="tablebox"><table><tbody>{{range .D.Errors}}<tr><td class="mono fs-125">{{.Path}}</td><td class="bad">{{.Reason}}</td></tr>{{else}}<tr><td class="muted">None.</td></tr>{{end}}</tbody></table></div></section>
+<section class="stack"><div class="secthead"><h2>Warnings</h2><span>{{len .D.Warnings}}</span></div>
+<div class="tablebox"><table><tbody>{{range .D.Warnings}}<tr><td class="mono fs-125">{{.Path}}</td><td class="dim">{{.Reason}}</td></tr>{{else}}<tr><td class="muted">None.</td></tr>{{end}}</tbody></table></div></section>
+</div>{{template "bottom" .}}

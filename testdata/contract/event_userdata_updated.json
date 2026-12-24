@@ -1,0 +1,20 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "id": "al_1",
+      "kind": "album",
+      "rating": 0,
+      "starredAt": null,
+      "updatedBy": {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone"
+      }
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "userdata.updated"
+  }
+}

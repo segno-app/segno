@@ -1,0 +1,25 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Overview</h1><p class="sub"><span class="ok" aria-hidden="true">●</span> Running on {{.D.Server}} {{.D.Listen}} · up {{.D.Uptime}} · build <span class="mono">{{.D.Version}}</span></p></div></div>
+{{template "msg" .}}
+{{if .D.Missing}}<a class="banner degraded-banner" href="#tools"><b>{{.D.Missing}} external {{if eq .D.Missing 1}}tool is{{else}}tools are{{end}} missing or not configured</b><span class="dim">Segno runs, but some things are off. See what each one does below.</span><span class="ml-auto">See tools</span></a>{{end}}
+<div class="cards" id="ov-cards" data-live>
+<a class="box" href="/"><h3>Library</h3><span class="big">{{.D.Albums}} <small class="muted fs-14">albums</small></span><span class="dim">{{.D.Artists}} artists · {{.D.Tracks}} tracks · {{bytes .D.Size}}</span></a>
+<a class="box" href="/inbox"><h3>Inbox{{if .D.Failed}} · needs a look{{end}}</h3><span class="big">{{add .D.Settling .D.Failed}} <small class="muted fs-14">waiting</small></span><span class="dim">{{.D.Settling}} settling · {{.D.Failed}} failed</span><span class="muted mono path-small" title="{{.D.Inbox}}">{{.D.Inbox}}</span></a>
+<div class="box"><h3>Artwork</h3><span class="big">{{.D.WithArt}} <small class="muted fs-14">of {{.D.ArtTotal}}</small></span><div class="bar" aria-hidden="true"><i style="width:{{pct .D.WithArt .D.ArtTotal}}%"></i></div><span class="dim">{{with .D.NoArt}}Without an image: {{range $i, $n := .}}{{if $i}}, {{end}}{{$n}}{{end}}{{else}}Everything has an image{{end}}</span></div>
+<a class="box" href="/trash"><h3>Trash</h3><span class="big">{{.D.Trash}} <small class="muted fs-14">entries</small></span><span class="dim">{{bytes .D.TrashSize}}{{with .D.TrashExpires}} · oldest goes {{.}}{{end}}</span><span class="muted">Kept for 30 days</span></a>
+</div>
+<section class="stack" id="tools"><div class="secthead"><h2>External tools</h2><span>checked at start · {{.D.Available}} of {{len .D.Tools}} available</span></div>
+<div class="tablebox"><table class="minw-760"><thead><tr><th scope="col">Tool</th><th scope="col">Status</th><th scope="col">Used for</th><th scope="col">Without it</th></tr></thead><tbody>
+{{range .D.Tools}}<tr {{if not .OK}}style="background:#17140F"{{end}}><td class="fw-500">{{.Name}}</td><td><span class="nowrap"><span class="{{if .OK}}ok{{else}}warn{{end}}" aria-hidden="true">●</span> <span class="fs-125{{if .OK}} mono{{end}}">{{.Status}}</span></span>{{with .Detail}}<br><small class="muted">{{.}}</small>{{end}}</td><td class="dim">{{.Use}}</td><td class="{{if .OK}}muted{{else}}warn{{end}}">{{.Without}}</td></tr>{{end}}
+</tbody></table></div></section>
+<div class="twocol" id="ov-recent" data-live>
+<section class="stack"><div class="secthead"><h2>Recent scans</h2></div>
+<div class="tablebox"><table><thead><tr><th scope="col">When</th><th scope="col">Trigger</th><th scope="col">Result</th><th scope="col" class="num">Took</th></tr></thead><tbody>
+{{range .D.Scans}}<tr><td><a href="/scans/{{.ID}}">{{.At}}</a></td><td class="dim">{{.Trigger}}</td><td class="{{if .Bad}}warn{{else}}dim{{end}}">{{.Result}}</td><td class="num muted">{{.Took}}</td></tr>{{else}}<tr><td colspan="4" class="muted">No scans yet.</td></tr>{{end}}
+</tbody></table></div></section>
+<section class="stack"><div class="secthead"><h2>Devices</h2></div>
+<div class="tablebox"><table><tbody>
+{{range .D.Devices}}<tr><td><span class="{{if .Recent}}ok{{else}}muted{{end}}" aria-hidden="true">●</span> {{.Name}}<br><small class="muted">{{.App}}</small></td><td class="num muted">{{.Seen}}</td></tr>{{else}}<tr><td class="muted">No devices signed in.</td></tr>{{end}}
+</tbody></table></div><a class="more" href="/devices">All devices →</a></section>
+</div>
+</div>{{template "bottom" .}}

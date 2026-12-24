@@ -1,0 +1,18 @@
+{{template "top" .}}<div class="wrap">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="{{.D.Back}}">{{.D.Name}}</a><span aria-hidden="true">/</span><span>Find artwork</span></nav>
+<div class="head"><div><h1 class="title">Find artwork</h1><p class="sub">{{.D.Name}} · every {{.D.Kind}} provider is asked; pick the image you want. Your pick counts as an upload.</p></div>
+<form method="post" action="/artwork/cancel"><input type="hidden" name="kind" value="{{.D.Kind}}"><input type="hidden" name="id" value="{{.D.ID}}"><button class="btn ghost">Cancel</button></form></div>
+{{template "msg" .}}
+{{with .D.Search}}
+{{if not .Done}}<p class="banner" role="status">Asking the providers… {{len .Candidates}} of {{.Total}} answered. This page reloads by itself.</p>{{end}}
+<div class="tiles">{{range .Candidates}}{{if or (eq .Status "found") (eq .Status "placeholder")}}<div class="tile" {{if .Recommended}}style="border-color:var(--accent)"{{end}}>
+<a href="/artwork/candidate?kind={{$.D.Kind}}&amp;id={{$.D.ID}}&amp;file={{.File}}" data-viewer><img src="/artwork/candidate?kind={{$.D.Kind}}&amp;id={{$.D.ID}}&amp;file={{.File}}" alt=""></a>
+<span class="n">{{.Provider}}{{if .Fallback}} <small>(fallback)</small>{{end}}</span>
+<small>{{.Width}} × {{.Height}}{{if .Eff}} · real detail ~{{printf "%.0f" .Eff}} px{{end}}{{if ge .Halftone 3.2}} · looks like a print scan{{end}}{{if .Border}} · scan border{{end}}</small>
+<small>{{if eq .Status "placeholder"}}<span class="bad">● placeholder, never chosen automatically</span>{{else}}score {{printf "%.0f" .Score}}{{if .Recommended}} · <span class="warn">automatic choice</span>{{end}}{{end}}</small>
+<form method="post" action="/artwork/pick"><input type="hidden" name="kind" value="{{$.D.Kind}}"><input type="hidden" name="id" value="{{$.D.ID}}"><input type="hidden" name="file" value="{{.File}}"><input type="hidden" name="back" value="{{$.D.Back}}"><button class="btn small {{if .Recommended}}primary{{end}}">Use this</button></form>
+</div>{{end}}{{end}}</div>
+{{$any := false}}{{range .Candidates}}{{if or (eq .Status "none") (eq .Status "error")}}{{$any = true}}{{end}}{{end}}
+{{if $any}}<div class="tablebox"><table><tbody>{{range .Candidates}}{{if eq .Status "none"}}<tr><td>{{.Provider}}</td><td class="muted">found nothing</td></tr>{{else if eq .Status "error"}}<tr><td>{{.Provider}}</td><td class="bad">failed: {{.Error}}</td></tr>{{end}}{{end}}</tbody></table></div>{{end}}
+{{else}}<p class="note">No search running. Start one from the {{.D.Kind}} page.</p>{{end}}
+</div>{{template "bottom" .}}

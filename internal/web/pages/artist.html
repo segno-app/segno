@@ -1,0 +1,24 @@
+{{template "top" .}}{{$a := .D.Artist}}
+<div class="hero" {{with .D.Accent}}style="--tint: {{.}}"{{end}}><div class="wrap">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/artists">Artists</a><span aria-hidden="true">/</span><span>{{$a.Name}}</span></nav>
+{{template "msg" .}}
+<div class="herorow">
+{{template "artmenu" (artMenu "artist" $a.ID $a.Name $a.Cover 472 .D.CoverInfo .D.Accent (printf "/artists/%s" $a.ID) .Admin)}}
+<div class="heromain"><span class="kicker">Artist</span><h1 {{if gt (len $a.Name) 20}}class="long"{{end}}>{{$a.Name}}</h1>
+{{with .D.Aliases}}<p class="sub">Also known in your files as {{range $i, $n := .}}{{if $i}}, {{end}}<span class="c-text">{{$n}}</span>{{end}}</p>{{end}}
+<div class="stats">
+<div><b>{{.D.Own}}</b><span>releases</span></div>
+<div><b>{{.D.Plays}}</b><span>album plays</span></div>
+<div><b class="acc">{{if .D.Mean}}{{.D.Mean}}{{else}}—{{end}}</b><span>mean rating ({{.D.Rated}} rated)</span></div>
+<div><b>{{hours .D.Dur}}</b><span>playing time</span></div>
+</div></div>
+</div></div></div>
+<div class="wrap">
+{{range .D.Sections}}<section class="stack">
+<div class="secthead"><h2>{{.Label}}</h2><span>{{len .Rows}}</span></div>
+<div class="tablebox"><table class="minw-820"><thead><tr><th class="w-64" scope="col">Year</th><th scope="col">Title</th><th scope="col">Media</th><th scope="col">Rating</th><th scope="col" class="num">Plays</th><th scope="col">Last played</th></tr></thead><tbody>
+{{range .Rows}}<tr><td class="mono dim fs-13">{{year .}}</td>
+<td><a class="cell" href="/albums/{{.ID}}">{{if .Cover}}<img class="thumb" src="{{coverURL .Cover.ID 192}}" alt="">{{else}}<span class="thumb"></span>{{end}}<div><span class="fw-500">{{.Name}}</span></div></a></td>
+<td>{{with .Media}}<span class="tag">{{.}}</span>{{end}}</td><td>{{template "stars" .UserRating}}</td><td class="num">{{.PlayCount}}</td><td class="dim">{{day .LastPlayedAt}}</td></tr>{{end}}
+</tbody></table></div></section>{{else}}<p class="note">No albums.</p>{{end}}
+</div>{{template "bottom" .}}

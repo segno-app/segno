@@ -1,0 +1,18 @@
+{
+  "status": 422,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "unknown_items",
+    "ids": [
+      "so_3"
+    ],
+    "instance": "/api/v1/live/command",
+    "status": 422,
+    "title": "Unknown songs",
+    "type": "urn:segno:problem:unknown_items"
+  }
+}

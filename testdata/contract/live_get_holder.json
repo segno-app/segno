@@ -1,0 +1,140 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "liveQueueId": "q_1",
+    "queue": {
+      "id": "q_1",
+      "name": "Queue",
+      "items": [
+        "so_1",
+        "so_2"
+      ],
+      "albumIds": [
+        "al_1",
+        "al_1"
+      ],
+      "itemCount": 2,
+      "currentIndex": 0,
+      "currentSongId": "so_1",
+      "positionMs": 0,
+      "positionAt": "2026-11-10T12:00:01.000Z",
+      "positionMsAt": 0,
+      "state": "playing",
+      "finished": false,
+      "version": 2,
+      "updatedAt": "2026-11-10T12:00:01.000Z",
+      "updatedBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac"
+      },
+      "playedAt": "2026-11-10T12:00:01.000Z",
+      "playedBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "kind": "desktop"
+      },
+      "lease": {
+        "leaseId": "ls_1",
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "grantedAt": "2026-11-10T12:00:01.000Z",
+        "expiresAt": "2026-11-10T12:01:11.000Z",
+        "renewMs": 30000
+      },
+      "createdAt": "2026-11-10T12:00:01.000Z",
+      "createdBy": {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac"
+      },
+      "shuffle": false,
+      "repeat": "off",
+      "now": {
+        "songId": "so_1",
+        "title": "A",
+        "artistName": "Beta",
+        "artistId": "ar_1",
+        "year": 2001,
+        "albumId": "al_1",
+        "albumName": "Double",
+        "cover": null,
+        "durationMs": 500,
+        "albumRating": 0,
+        "albumStarredAt": null,
+        "songRating": 0,
+        "songStarredAt": null
+      }
+    },
+    "devices": [
+      {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel",
+        "platform": "android",
+        "app": "segno-android",
+        "appName": "",
+        "kind": "phone",
+        "online": false,
+        "isHolder": false,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone",
+        "platform": "android",
+        "app": "segno-android",
+        "appName": "",
+        "kind": "phone",
+        "online": true,
+        "isHolder": false,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "platform": "macos",
+        "app": "segno-macos",
+        "appName": "",
+        "kind": "desktop",
+        "online": true,
+        "isHolder": true,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "33333333-0000-4000-8000-000000000033",
+        "deviceName": "Script",
+        "platform": "script",
+        "app": "segno-script",
+        "appName": "",
+        "kind": "other",
+        "online": false,
+        "isHolder": false,
+        "canPlay": false,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      }
+    ],
+    "playTarget": {
+      "deviceId": "22222222-0000-4000-8000-000000000022",
+      "deviceName": "Mac",
+      "reason": "lastPlayer"
+    },
+    "resumeWindowEndsAt": null,
+    "lastPlayer": {
+      "deviceId": "22222222-0000-4000-8000-000000000022",
+      "deviceName": "Mac",
+      "platform": "macos",
+      "kind": "desktop",
+      "online": true,
+      "state": "playing",
+      "since": "2026-11-10T12:00:01.000Z"
+    },
+    "endOfQueue": null,
+    "nowPlayingAlbumId": "al_1"
+  }
+}

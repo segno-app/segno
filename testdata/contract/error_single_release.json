@@ -1,0 +1,15 @@
+{
+  "status": 409,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "single_release",
+    "instance": "/api/v1/live/command",
+    "status": 409,
+    "title": "The artist has only one release",
+    "type": "urn:segno:problem:single_release"
+  }
+}

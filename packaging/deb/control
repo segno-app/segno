@@ -1,0 +1,14 @@
+Package: segno
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Segno <root@localhost>
+Installed-Size: @SIZE@
+Depends: ffmpeg, imagemagick, adduser
+Recommends: rsgain
+Section: sound
+Priority: optional
+Description: small personal music server
+ One Go binary with SQLite: scans a music library (or manages one with an
+ inbox), serves it to the Segno apps over its own API,
+ transcodes to Opus with ffmpeg, renders covers with ImageMagick and
+ computes loudness with rsgain. Runs as the systemd service segno.

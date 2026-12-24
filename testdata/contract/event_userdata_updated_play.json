@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "headers": {},
+  "body": {
+    "at": "2026-11-10T12:00:01.000Z",
+    "data": {
+      "id": "so_1",
+      "kind": "song",
+      "lastPlayedAt": "2026-11-10T12:00:01.000Z",
+      "playCount": 1,
+      "rating": 0,
+      "starredAt": null,
+      "updatedBy": null
+    },
+    "id": "\u003cevent id\u003e",
+    "serverTime": "\u003csend time\u003e",
+    "type": "userdata.updated"
+  }
+}

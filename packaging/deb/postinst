@@ -1,0 +1,50 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+	if ! getent group segno >/dev/null; then
+		addgroup --system --quiet segno
+	fi
+	if ! getent passwd segno >/dev/null; then
+		adduser --system --quiet --ingroup segno --home /opt/segno --no-create-home \
+			--shell /usr/sbin/nologin --gecos "Segno music server" segno
+	fi
+	# data_dir from the config, default /opt/segno.
+	data=$(sed -n 's/^[[:space:]]*data_dir[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' /etc/segno/segno.toml 2>/dev/null | head -n 1)
+	data=${data:-/opt/segno}
+	mkdir -p "$data/backups"
+	chown segno:segno "$data" "$data/backups"
+	chmod 0750 "$data" "$data/backups"
+	chown root:segno /etc/segno
+	chmod 0750 /etc/segno
+	if [ -f /etc/segno/segno.toml ]; then # the admin may have deleted the conffile
+		chown root:segno /etc/segno/segno.toml
+		chmod 0640 /etc/segno/segno.toml
+	fi
+	if [ -f /etc/segno/env ]; then
+		chown root:root /etc/segno/env
+		chmod 0600 /etc/segno/env
+	fi
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload
+		if [ -z "$2" ]; then
+			systemctl enable segno.service >/dev/null 2>&1 || true # fresh install only: a disabled service stays disabled
+		else
+			# Upgrade: restart a running server (one that is stopped stays stopped).
+			systemctl try-restart segno.service || echo "segno: restart failed, see: journalctl -u segno" >&2
+		fi
+	fi
+	if [ -z "$2" ]; then
+		# The address to open: this host's name and the port of listen (default 7440).
+		port=$(sed -n 's/^[[:space:]]*listen[[:space:]]*=[[:space:]]*"[^"]*:\([0-9]*\)".*/\1/p' /etc/segno/segno.toml 2>/dev/null | head -n 1)
+		cat <<MSG
+
+segno is installed but not started: edit the config first.
+  1. sudoedit /etc/segno/segno.toml       (library path, inbox; both on one filesystem, writable by group segno)
+  2. sudo systemctl start segno
+  3. open http://$(hostname):${port:-7440}/ and create the admin (whoever opens it first sets the admin)
+More: /usr/share/doc/segno/install.md
+
+MSG
+	fi
+fi
+exit 0

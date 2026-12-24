@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "accepted": 1,
+    "duplicates": 0,
+    "rejected": []
+  }
+}

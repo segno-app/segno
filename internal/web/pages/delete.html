@@ -1,0 +1,7 @@
+{{template "top" .}}<div class="wrap mw-640">
+<div class="cell gap-18">{{if .D.Album.Cover}}<img class="thumb thumb-112" src="{{coverURL .D.Album.Cover.ID 472}}" alt="">{{end}}
+<div><span class="confirm-title">{{.D.Album.Name}}</span><span class="dim">{{.D.Album.ArtistName}}</span><span class="muted fs-13">{{.D.Album.SongCount}} tracks · {{bytes .D.Album.SizeBytes}}</span></div></div>
+<h1 class="title fs-40">Delete “{{.D.Album.Name}}”?</h1>
+<p class="sub">The folder <span class="mono c-text">{{.D.Dir}}</span> moves to the trash. The apps remove the album on their next sync. You can restore it until <b>{{.D.Until}}</b>; after that it is deleted for good.</p>
+<div class="row"><form method="post" action="/albums/{{.D.Album.ID}}/delete"><button class="btn danger filled">Move to trash</button></form><a class="btn ghost" href="/albums/{{.D.Album.ID}}">Cancel</a></div>
+</div>{{template "bottom" .}}

@@ -1,0 +1,100 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Queues</h1><p class="sub">{{.D.Count}} {{if eq .D.Count 1}}queue{{else}}queues{{end}}. The live one plays on your devices; you can control it from here.</p></div></div>
+{{if not .D.Live}}<div class="eoq-solo">{{template "eoq" .D}}</div>{{end}}
+{{template "msg" .}}
+{{with .D.Error}}<p class="banner bad" role="alert" data-live-error>{{.}}</p>{{end}}
+
+{{/* The live-queue card (contract §7.9.14). live.js keeps it current from
+live.updated; without JavaScript every control is a plain form and the card shows the state of the page load. */}}
+<section class="live{{with .D.Live}}{{if .Playing}} is-playing{{end}}{{if .Finished}} is-finished{{end}}{{if .Empty}} is-empty{{end}}{{end}}" id="live" aria-label="Live queue"
+ data-queue="{{with .D.Live}}{{.Q.ID}}{{end}}" data-finished="{{with .D.Live}}{{.Finished}}{{end}}" data-count="{{with .D.Live}}{{.Q.ItemCount}}{{end}}"{{with .D.Live}}{{with .Accent}} style="--tint:{{.}}"{{end}}{{end}}>
+{{with .D.Live}}<div class="live-top">
+{{if .Cover}}<a class="live-cover" href="/albums/{{.AlbumID}}#t-{{.SongID}}" aria-label="Open {{.AlbumName}}"><img data-live-cover src="{{coverURL .Cover.ID 472}}" alt=""></a>{{else}}{{if not .Empty}}<span class="live-cover none"></span>{{end}}{{end}}
+<div class="live-col">
+{{if .Finished}}{{/* Finished: the queue, not its last song; Play again from the top. */}}
+<span class="kicker"><span class="kt"><span class="kp">LIVE QUEUE ·</span><span class="ka">{{.Title}}</span><span class="kn">· FINISHED</span></span></span>
+<a class="live-song" href="/albums/{{.AlbumID}}">{{.Title}}</a>
+<span class="live-sub">{{.Q.ItemCount}} {{if eq .Q.ItemCount 1}}song{{else}}songs{{end}} · {{hm .TotalMs}} · finished {{.Upd}}{{with .Device}} on {{.}}{{end}}</span>
+<div class="ctl">
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="restart"><button class="playbtn" aria-label="Play again" title="Play again"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v5h5"/></svg></button></form>
+{{else if .Empty}}{{/* An empty live queue: a title, no counter, seek bar or transport; Play has nothing to play. */}}
+<span class="kicker"><span>LIVE QUEUE</span></span>
+<span class="live-song">Queue is empty</span>
+<div class="ctl">
+{{else}}
+<span class="kicker" data-live-kicker>{{template "eq"}}<span class="kt"><span class="kp">LIVE QUEUE ·</span><span class="ka" data-live-kalbum>{{.AlbumName}}</span><span class="kn">· TRACK <span data-live-kidx>{{add .Q.CurrentIndex 1}}</span> OF <span data-live-kcount>{{.Q.ItemCount}}</span></span></span></span>
+<a class="live-song" data-live-title href="/albums/{{.AlbumID}}#t-{{.SongID}}">{{if .Track}}{{.Track}}{{else}}Nothing queued{{end}}</a>
+<span class="live-sub" data-live-sub>{{if .ArtistID}}<a href="/artists/{{.ArtistID}}">{{.Artist}}</a>{{else}}{{.Artist}}{{end}}{{if .AlbumID}} · <a href="/albums/{{.AlbumID}}">{{.AlbumName}}</a>{{end}}{{if .Year}} · {{.Year}}{{end}}</span>
+<div class="seek"><span class="t" data-live-pos>{{dur .PosMs}}</span>
+<span class="seekwrap"><input type="range" min="0" max="{{.DurMs}}" step="1000" value="{{.PosMs}}" aria-label="Position" data-live-seek style="--p:{{pct64 .PosMs .DurMs}}%"><span class="seektip" data-live-seektip hidden></span></span>
+<span class="t" data-live-dur>{{dur .DurMs}}</span></div>
+<noscript><form class="row" method="post" action="/live/command"><input type="hidden" name="action" value="seek">
+<label class="dim fs-12">Go to <input name="position" size="6" placeholder="1:30" inputmode="numeric"></label><button class="btn small">Go</button></form></noscript>
+<div class="ctl">
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="previous"><button class="iconbtn" aria-label="Previous" title="Previous"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button></form>
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="{{if .Playing}}pause{{else}}play{{end}}" data-live-toggle><button class="playbtn" data-live-toggle-btn aria-label="{{if .Playing}}Pause{{else}}Play{{end}}" title="{{if .Playing}}Pause{{else}}{{$.D.PlayTip}}{{end}}" data-tip="{{$.D.PlayTip}}">{{if .Playing}}<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>{{else}}<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>{{end}}</button></form>
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="next"><button class="iconbtn" aria-label="Next" title="Next"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button></form>
+<form method="post" action="/live/command" data-live-cmd data-live-dj {{if not .DJ}}hidden{{end}}><input type="hidden" name="action" value="dislike"><button class="iconbtn" aria-label="Dislike this album" title="Dislike this album (DJ)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-7A2 2 0 0 1 6.5 3H17v11l-4 7.4a1.6 1.6 0 0 1-3-.7z"/></svg></button></form>
+{{end}}{{end}}
+<details class="output" id="output" {{if .D.Output}}open{{end}}>
+<summary class="chip {{.D.Chip.Class}}" data-live-chip><span class="dot" aria-hidden="true"></span>{{if .D.Chip.Kind}}{{deviceIcon .D.Chip.Kind}}{{end}}<span data-live-chiptext>{{.D.Chip.Text}}</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="menu" role="menu" data-live-menu>
+<span class="brass" data-live-reason {{if not .D.Output}}hidden{{end}}>{{.D.Reason}}</span>
+<div data-live-outputs>{{range .D.Outputs}}<form method="post" action="/live/transfer" data-live-cmd><input type="hidden" name="toDeviceId" value="{{.ID}}"><button class="orow{{if .Holder}} holder{{end}}" role="menuitem" data-device="{{.ID}}" {{if .Disabled}}disabled{{end}}>{{deviceIcon .Kind}}<span class="oname"><span>{{.Name}}</span><small>{{.Sub}}</small></span>{{if .Holder}}<svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>{{end}}</button></form>
+{{else}}<span class="dim fs-13">No devices yet. Open Segno on a device that plays.</span>{{end}}</div>
+<p class="ofoot">This browser is a remote and plays no sound. Picking a device moves the music there, from the same place.</p>
+</div></details>
+{{with .D.Live}}</div></div></div>
+{{if not .Empty}}<div class="lfoldwrap"><details class="lfold" data-live-fold {{if $.D.ItemsOpen}}open{{end}}>
+<summary class="foldline"><span class="fold" aria-hidden="true">{{template "chev"}}</span>{{.Q.ItemCount}} {{if eq .Q.ItemCount 1}}song{{else}}songs{{end}} · {{hm .TotalMs}}</summary>
+<div class="tlist" data-live-rows>{{template "tlist" .}}</div></details>
+{{/* Outside the summary, laid over the fold line's right end: choosing never folds the list. */}}{{template "eoq" $.D}}</div>{{else}}<div class="lfoldwrap solo">{{template "eoq" $.D}}</div>{{end}}
+{{else}}<p class="note">No live queue yet. Play something in an app.</p>{{end}}
+</section>
+
+<h2 class="h2 mt-24">Other queues</h2>
+{{/* Other queues (as the apps' Queues popover): a folding card per queue whose header has the name,
+a strip of its albums (one per run, the album at the cursor ringed) and "23 songs · device · when"; the whole header
+folds the tracks open; Make live and Delete sit outside the <details>, laid over the row's right end. */}}
+<div class="stack" id="queues">
+{{range .D.Cards}}<div class="qwrap{{if .Q.Finished}} qfin{{end}}"><details class="box qcard" data-open="{{.Q.ID}}" {{if .Open}}open{{end}}>
+<summary class="qhead qshead"><span class="fold" aria-hidden="true">{{template "chev"}}</span>
+<span class="qs-main"><span class="qs-name"><span class="qs-t">{{.QTitle}}</span>{{if .Q.Station}} {{template "radio"}}{{end}}</span>
+{{template "strip" .}}
+<span class="qs-cap">{{with .Caption}}{{if .PlayingOn}}{{deviceIcon .Kind}} Playing on {{.PlayingOn}} · {{.Text}}{{else}}{{.Text}}{{end}}{{end}}</span></span></summary>
+<div class="tlist">{{template "tlist" .}}</div>
+</details>
+<form id="qs-{{.Q.ID}}" method="post" action="/live/command" data-live-cmd hidden><input type="hidden" name="action" value="switch"><input type="hidden" name="queueId" value="{{.Q.ID}}"></form>
+<div class="row qactions">
+<form method="post" action="/live/command" data-live-cmd><input type="hidden" name="action" value="switch"><input type="hidden" name="queueId" value="{{.Q.ID}}"><button class="qbtn" title="Make live" aria-label="Make {{.QTitle}} live">{{template "playicon"}}</button></form>
+<form method="post" action="/queues/delete" data-confirm="Delete this queue?"><input type="hidden" name="id" value="{{.Q.ID}}"><input type="hidden" name="version" value="{{.Q.Version}}">
+<button class="qbtn del" title="{{if .Leased}}A device is playing it{{else}}Delete{{end}}" aria-label="Delete {{.QTitle}}" {{if .Leased}}disabled{{end}}>{{template "trashicon"}}</button></form></div></div>
+{{else}}<p class="note">No other queues.</p>{{end}}
+</div>
+
+</div>{{template "bottom" .}}
+{{/* The cover strip (ADR-14): every album run, the window shown (live.js recomputes it from the width;
+without JavaScript the default capacity), a fade on a side with hidden covers, the resume run ringed. A cover plays
+the queue from that run (switch {queueId, index}); its button belongs to the card's form outside the <details>. */}}
+{{define "strip"}}{{$c := .}}<span class="qstrip{{if .Strip.FadeLeft}} fade-l{{end}}{{if .Strip.FadeRight}} fade-r{{end}}" data-strip data-resume="{{.Strip.Resume}}" title="{{.Strip.Title}}">{{range $k, $r := .Strip.Runs}}<button class="qs-al {{$r.State}}{{if and $c.Strip.Ring (eq $r.State "resume")}} ring{{end}}" form="qs-{{$c.Q.ID}}" name="index" value="{{$r.Start}}" title="{{$r.Tip}}" aria-label="Play {{$r.Title}} from here" data-run {{if not ($c.Strip.Visible $k)}}hidden{{end}}>{{if $r.Cover}}<img src="{{coverURL $r.Cover.ID 192}}" alt="" loading="lazy">{{else}}{{template "note"}}{{end}}</button>{{end}}</span>{{end}}
+{{/* The track list (ADR-14): album blocks for runs of 3 or more, standalone rows otherwise; the current row
+only (the playing device's icon, the title in gold while playing). Live queue rows jump; the others are static. */}}
+{{define "tlist"}}{{$c := .}}{{if .Empty}}<p class="tempty">Queue is empty</p>{{end}}{{range .List}}{{if .Block}}{{with .Block}}{{$b := .}}<div class="tblock" data-block>
+<div class="thead">{{if .Cover}}<img class="tcov" src="{{coverURL .Cover.ID 192}}" alt="">{{else}}<span class="tcov">{{template "note"}}</span>{{end}}<span class="thm"><span class="tht">{{.Title}}</span><span class="thmeta">{{.Meta}}</span></span></div>
+{{range .Discs}}{{if $b.ShowDiscs}}<div class="tdisc"><span>{{.Label}}{{with .Subtitle}} · {{.}}{{end}}</span><span>{{hm .DurMs}}</span></div>{{end}}{{range .Rows}}{{template "trow" (rowCtx $c .)}}{{end}}{{end}}</div>{{end}}{{else}}{{with .Row}}{{template "trow" (soloCtx $c .)}}{{end}}{{end}}{{end}}{{end}}
+{{define "trow"}}{{$c := .Card}}{{$r := .Row}}{{$live := and $c.LiveCard (not $r.Unavailable)}}{{if $live}}<form method="post" action="/live/command" data-live-cmd data-jump><input type="hidden" name="action" value="jump"><input type="hidden" name="index" value="{{$r.Index}}"><input type="hidden" name="songId" value="{{$r.Song.ID}}">
+<button class="trow{{if .Solo}} solo{{end}}{{if $r.Current}} cur{{end}}" data-index="{{$r.Index}}" {{if $r.Current}}aria-current="true"{{end}}>{{else}}<div class="trow static{{if .Solo}} solo{{end}}{{if $r.Current}} cur{{end}}{{if $r.Unavailable}} na{{end}}" data-index="{{$r.Index}}" {{if $r.Current}}aria-current="true"{{end}}>{{end}}
+<span class="n">{{if .Solo}}{{if $r.Song.Cover}}<img class="tmini" src="{{coverURL $r.Song.Cover.ID 192}}" alt="">{{else}}<span class="tmini">{{template "note"}}</span>{{end}}{{else}}<span class="num">{{$r.Num}}</span>{{end}}<span class="devg" data-devg>{{if and $r.Current $c.HolderKind}}{{deviceIcon $c.HolderKind}}{{end}}</span>{{if $live}}<span class="go" aria-hidden="true">▶</span>{{end}}</span>
+<span class="tt" title="{{$r.Song.Title}}"><span class="t1">{{$r.Song.Title}}</span>{{if $r.ShowArtist}}<small class="ta">{{$r.Song.ArtistName}}</small>{{end}}</span><span class="len">{{if not $r.Unavailable}}{{dur $r.Song.DurationMs}}{{end}}</span>{{if $live}}</button></form>{{else}}</div>{{end}}
+{{end}}
+{{define "note"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>{{end}}
+{{define "radio"}}<svg class="radio" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg>{{end}}
+{{/* "After every queue": a label and a chip with the device menu's popover. Every option is a submit
+button of one form, so it also works without JavaScript (303 back to /queues); live.js saves it in place. */}}
+{{define "eoq"}}<div class="eoq"><span class="eoq-label">After every queue</span>
+<details class="output eoqmenu"><summary class="chip eoqchip" title="After every queue"><span data-eoq-text>{{.EndLabel}}</span><svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+<form class="menu" role="menu" method="post" action="/settings/end-of-queue" data-eoq>
+<span class="eoq-head">Applies to all queues, now and later</span>
+<button class="orow" role="menuitemradio" name="end" value="stop" aria-checked="{{not .EndStation}}"><span class="oname"><span>Stop</span></span>{{template "check"}}</button>
+{{$cur := .EndStation}}{{range .Stations}}<button class="orow" role="menuitemradio" name="end" value="{{.ID}}" aria-checked="{{eq $cur .ID}}"><span class="oname"><span>Continue with {{.Name}}</span></span>{{template "check"}}</button>{{end}}
+</form></details></div>{{end}}

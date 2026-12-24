@@ -1,0 +1,65 @@
+{
+  "status": 409,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "device_offline",
+    "devices": [
+      {
+        "deviceId": "0d3c0000-0000-4000-8000-000000000001",
+        "deviceName": "Pixel",
+        "platform": "android",
+        "app": "segno-android",
+        "appName": "",
+        "kind": "phone",
+        "online": false,
+        "isHolder": false,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "11111111-0000-4000-8000-000000000011",
+        "deviceName": "Phone",
+        "platform": "android",
+        "app": "segno-android",
+        "appName": "",
+        "kind": "phone",
+        "online": true,
+        "isHolder": false,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "22222222-0000-4000-8000-000000000022",
+        "deviceName": "Mac",
+        "platform": "macos",
+        "app": "segno-macos",
+        "appName": "",
+        "kind": "desktop",
+        "online": true,
+        "isHolder": true,
+        "canPlay": true,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      },
+      {
+        "deviceId": "33333333-0000-4000-8000-000000000033",
+        "deviceName": "Script",
+        "platform": "script",
+        "app": "segno-script",
+        "appName": "",
+        "kind": "other",
+        "online": false,
+        "isHolder": false,
+        "canPlay": false,
+        "lastSeenAt": "2026-11-10T12:00:01.000Z"
+      }
+    ],
+    "instance": "/api/v1/live/transfer",
+    "status": 409,
+    "title": "The device has no connection",
+    "type": "urn:segno:problem:device_offline"
+  }
+}

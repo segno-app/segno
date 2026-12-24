@@ -1,0 +1,26 @@
+# The tests in the Debian 13 container (scripts/ci-container.sh, which uses the runner's Docker). A push and a pull request
+# run them without the race detector; a release and a start by hand with it, which takes about half an hour.
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Called by the release workflow, github.event_name is that workflow's: a tag push. So the ref decides.
+      - run: scripts/ci-container.sh local ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && github.event_name == 'push') && 'quick' || 'full' }}

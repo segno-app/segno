@@ -1,0 +1,15 @@
+{
+  "status": 400,
+  "headers": {
+    "Cache-Control": "private, no-cache",
+    "Content-Type": "application/problem+json",
+    "Segno-Server-Time": "1794312001000"
+  },
+  "body": {
+    "code": "empty_queue",
+    "instance": "/api/v1/live/command",
+    "status": 400,
+    "title": "The queue is empty",
+    "type": "urn:segno:problem:empty_queue"
+  }
+}

@@ -1,0 +1,23 @@
+{{template "top" .}}<div class="wrap">
+<div class="head"><div><h1 class="title">Users</h1><p class="sub">{{len .D.Items}} users · one library, each user with their own ratings, plays and queues</p></div></div>
+{{template "msg" .}}
+<section class="stack" aria-labelledby="newuser"><div class="secthead"><h2 id="newuser">New user</h2></div>
+<div class="box"><form class="devform" method="post" action="/users/new">
+<label for="nu-name" class="name">Name <input id="nu-name" name="username" type="text" required maxlength="64" autocomplete="off"></label>
+<label for="nu-pw">Password <input id="nu-pw" name="password" type="password" required minlength="{{.D.MinPassword}}" autocomplete="new-password"></label>
+<label for="nu-pw2">Again <input id="nu-pw2" name="password2" type="password" required minlength="{{.D.MinPassword}}" autocomplete="new-password"></label>
+<label class="row gap-6"><input name="admin" type="checkbox" value="1"> Admin</label>
+<button class="btn primary" type="submit">Add user</button></form>
+<p class="note">Every user signs in to the apps and to this page with this name and password. An admin also manages the library, the inbox, artwork and the users.</p>
+</div></section>
+<section class="stack" aria-labelledby="all"><div class="secthead"><h2 id="all">All users</h2><span class="grow">{{len .D.Items}}</span></div>
+<div class="tablebox"><table class="minw-820"><thead><tr><th scope="col">User</th><th scope="col">Created</th><th scope="col">Signed-in devices</th><th scope="col"><span class="sr">Actions</span></th></tr></thead><tbody>
+{{range .D.Items}}<tr><td><span class="fw-500">{{.Name}}</span>{{if .Admin}} <span class="pill warn">admin</span>{{end}}{{if .Self}} <span class="pill">you</span>{{end}}</td>
+<td class="dim nowrap">{{.Created}}</td><td class="dim">{{.Devices}}</td>
+<td><details class="rename"><summary class="linkbtn fs-12">Set password</summary><form class="row" method="post" action="/users/password" data-confirm="Set a new password for “{{.Name}}”? All of their devices are signed out{{if .Self}}, this browser too{{end}}."><input type="hidden" name="username" value="{{.Name}}"><input name="password" type="password" required minlength="{{$.D.MinPassword}}" autocomplete="new-password" aria-label="New password for {{.Name}}"><input name="password2" type="password" required minlength="{{$.D.MinPassword}}" autocomplete="new-password" aria-label="New password again"><button class="btn small">Save</button></form></details>
+{{if not .Self}}<form method="post" action="/users/delete" data-confirm="Delete “{{.Name}}”? Their devices, ratings, plays, queues and playlists are deleted for good. The music stays."><input type="hidden" name="username" value="{{.Name}}"><button class="btn danger small">Delete</button></form>{{end}}</td></tr>
+{{end}}
+</tbody></table></div>
+<p class="note">Setting a password signs out all of that user's devices, as <span class="mono">segno passwd</span> does. The last admin cannot be deleted.</p>
+</section>
+</div>{{template "bottom" .}}

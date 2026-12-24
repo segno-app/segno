@@ -1,0 +1,12 @@
+#!/bin/sh
+# The data directory (data_dir, default /opt/segno: database, backups, artwork) and the segno user are never deleted, not even on
+# purge: remove them by hand if you really want to.
+set -e
+if [ -d /run/systemd/system ]; then
+	systemctl daemon-reload || true
+fi
+if [ "$1" = purge ]; then
+	rm -f /etc/segno/env /etc/systemd/system/multi-user.target.wants/segno.service
+	rmdir /etc/segno 2>/dev/null || true
+fi
+exit 0
