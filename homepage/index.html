@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segno music server</title>
+<meta name="description" content="Segno is a music server you run at home, with native apps for Android, Mac, Linux and Windows that share one queue.">
+<meta name="theme-color" content="#0d1719">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* Hero */
+.hero{background:radial-gradient(90% 75% at 62% 62%,var(--lift),transparent 75%),var(--bg);padding-bottom:clamp(40px,5vw,72px)}
+.pitch{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px 5vw;align-items:end;padding:clamp(22px,3.4vw,48px) 0 clamp(28px,3.4vw,44px)}
+.pitch p{color:var(--soft);font-size:18px}
+.stage{position:relative;padding-right:11%}
+.app{position:relative;display:grid;overflow:hidden;background:var(--deep)}
+.app img{grid-area:1/1;display:block;width:100%;height:auto}.app img+img{animation:show .45s}
+@keyframes show{from{opacity:0}}
+.mac{border-radius:2.1%/3.3%;outline:1px solid #ffffff2e;box-shadow:0 30px 70px #0009}
+.phone{position:absolute;right:0;bottom:-26px;width:21%;border-radius:clamp(18px,2.8vw,36px);border:clamp(4px,.5vw,6px) solid #0a0c0c;outline:1px solid #ffffff40;box-shadow:0 26px 60px #000b}
+.shelf svg,.pick svg{width:100%;height:100%}
+.try{display:flex;flex-wrap:wrap;gap:18px 40px;align-items:center;margin-top:58px}
+.try>div{display:flex;align-items:center;gap:14px}.try strong{font-weight:600}
+.pick{gap:10px;display:flex}.pick button{width:56px;height:56px;border-radius:7px;overflow:hidden;opacity:.72;outline-offset:3px}
+.pick button:hover{opacity:1}.pick [aria-pressed=true]{opacity:1;outline:2.5px solid var(--raw)}
+.seg{display:flex;border:1.5px solid var(--line);border-radius:99px;padding:3px}
+.seg button{min-height:44px;padding:0 20px;border-radius:99px;font-weight:600}.seg [aria-pressed=true]{background:var(--raw);color:var(--dark)}
+/* One queue */
+.queue{background:var(--raw);color:var(--dark)}.queue .lead,.files .lead{color:inherit}
+.relay{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 clamp(8px,3vw,44px);margin-top:44px}
+.relay button{text-align:left;display:block;align-self:start}
+.relay button>svg{width:100%;height:auto;overflow:visible;opacity:.5;transition:opacity .5s}.relay [aria-pressed=true]>svg,.relay button:hover>svg{opacity:1}
+.relay .body{fill:var(--dark)}.relay [aria-pressed=true] .slot{opacity:0!important}.relay .slot{fill:none;stroke:var(--raw);stroke-width:1.500;stroke-dasharray:4 4;opacity:.6}.relay .text{fill:var(--raw);opacity:.75}
+.relay b{display:flex;align-items:center;gap:10px;font:700 24px/1.2 var(--show);margin-top:18px}
+.relay .why{display:block;margin-top:6px;max-width:32ch}
+.eq{display:inline-flex;gap:3px;height:18px;opacity:0;transition:opacity .4s}[aria-pressed=true] .eq{opacity:1}
+.eq i{width:4px;border-radius:4px;background:var(--dark);animation:beat .8s infinite alternate ease-in-out}
+.eq i:nth-child(2){animation-delay:-.5s}.eq i:nth-child(3){animation-delay:-.25s}
+@keyframes beat{from{transform:scaleY(.25)}}.still .eq i{animation-play-state:paused}
+.fly{position:absolute;left:0;top:0;width:100px;height:100px;border-radius:7px;overflow:hidden;transform-origin:0 0;pointer-events:none;box-shadow:0 8px 22px #0007}
+.line-up{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 18px;align-items:center;margin-top:34px;font-weight:600}
+.line-up button{grid-row:1/3;width:52px;height:52px;border-radius:50%;background:var(--dark);color:var(--raw);display:grid;place-items:center}.line-up button svg{width:26px;height:26px}
+.bar{grid-column:2/4;height:7px;border-radius:9px;background:color-mix(in oklab,var(--dark) 24%,transparent);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--dark);transform-origin:0 0;transform:scaleX(0)}
+.cap{display:none}
+.queue .three{border-top:2px solid var(--dark);padding-top:26px}
+/* Albums */
+.albums{background:var(--deep)}.albums .three p,.djs p,.apps p{color:var(--soft)}
+.shelf{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px;margin-top:40px}
+.shelf button{align-self:start;text-align:left;font-size:15px;line-height:1.35}
+.shelf .c{position:relative;aspect-ratio:1;border-radius:9px;overflow:hidden;margin-bottom:10px;display:block}
+.shelf .c>svg{transition:transform .4s}.shelf button:hover .c>svg{transform:scale(1.03)}
+.rate{position:absolute;top:8px;right:8px;background:#000c;border:1px solid #ffffff30;border-radius:6px;width:26px;height:26px;display:grid;place-items:center;font-weight:600;font-size:15px}
+.shelf svg.ring{position:absolute;left:8px;bottom:8px;width:32px;height:32px;border-radius:50%;background:#000c;border:1px solid #ffffff30;padding:6px}
+.shelf em{font-style:normal;color:var(--soft);display:block}
+/* DJs */
+.djs{background:var(--bg)}
+.set{display:flex;align-items:center;gap:clamp(8px,1.4vw,18px);margin-top:44px}
+.set>svg{flex:0 0 clamp(64px,11vw,140px);aspect-ratio:1;border-radius:9px;width:auto}
+.set>svg.wave{flex:1 1 0;aspect-ratio:auto;height:64px;fill:var(--raw);border-radius:0}
+/* Files */
+.files{background:var(--pale);color:var(--dark)}
+.files dl{margin:46px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 34px}.files dt{font:700 21px/1.2 var(--show)}.files dd{margin:7px 0 0}
+/* The cover finder leads to the page about the server */
+.care .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:36px 5vw;align-items:center}.care .go{margin-top:26px}
+
+/* Apps. Each app stands in the colour of the album its pictures play, as in the app itself: .own works the colours out again
+   from its own --h and --c. The lines that set them are in style.css; without them the apps follow the album chosen on the page. */
+.apps .intro{background:var(--deep);padding-bottom:clamp(36px,4vw,52px)}
+.which{list-style:none;margin:34px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:12px}
+.which a{display:flex;align-items:center;gap:12px;min-height:54px;padding:0 20px 0 16px;border:1.5px solid var(--line);border-radius:99px;font-weight:600;text-decoration:none}.which a:hover{border-color:var(--ink)}
+.which svg{height:28px;width:auto}
+.say p{margin-top:14px;max-width:56ch}.say p.need{color:var(--tint)}
+.say h3{font-size:clamp(27px,3vw,36px);font-weight:800;line-height:1.1;letter-spacing:-.02em}
+/* Android: two phones */
+.android .in{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:36px 5vw;align-items:center}
+.trip{display:grid;grid-template-columns:repeat(30,minmax(0,1fr))}
+.trip img{display:block;width:100%;height:auto;grid-row:1}
+.trip .hand{grid-column:4/15}.trip .hand+.hand{grid-column:17/28;margin-top:12%}
+
+/* Mac: one large window, the words below it */
+.macos .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(26px,3vw,40px) 5vw}
+.macos .win{grid-area:1/1/2/3;border-radius:2.4%/3.9%}.macos .say p:first-child,.web .say p:first-child{margin-top:0}
+/* Linux and Windows: two halves of the window's width */
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto}
+.pair>.own{display:grid;grid-row:1/3;grid-template-rows:subgrid;padding:clamp(56px,6vw,88px) clamp(24px,3.4vw,52px)}
+.half{display:grid;grid-row:1/3;grid-template-rows:subgrid;row-gap:clamp(26px,3vw,40px);width:100%;max-width:568px}
+.linux .half{justify-self:end}
+.fit{grid-row:1;align-self:end;position:relative}.half .say{grid-row:2}
+.linux .fit{padding:0 13% 9% 0}.slim{position:absolute;right:0;bottom:0;width:36%}
+/* Browser: the address is the way in, and the page runs out of the section */
+.web{background:var(--deep);padding-bottom:0}.web .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(30px,3.4vw,46px) 5vw}
+.browser{grid-column:1/3}.browser img{aspect-ratio:1920/860;object-fit:cover;object-position:0 0}
+
+/* Install */
+.setup{background:var(--bg)}
+.setup h3{font:700 24px/1.2 var(--show)}
+.ways{margin:44px 0 52px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px}.ways p{margin:16px 0 8px;max-width:60ch}.ways h3+p{margin-top:10px}
+.setup ol{margin:18px 0 0;padding:0;list-style:none;counter-reset:n;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 44px}.setup li{counter-increment:n;border-top:1px solid var(--line);padding-top:14px}.setup li:before{content:counter(n);display:block;font:700 21px/1.4 var(--show);color:var(--tint)}
+.cmd{display:flex;align-items:flex-start;background:var(--deep);border:1px solid var(--line);border-radius:10px}
+pre{margin:0;padding:13px 16px;overflow-x:auto;flex:1;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.cmd button{min-height:48px;padding:0 16px;color:var(--tint);font-weight:600;font-size:15px}
+@media(max-width:900px){.ways,.setup ol{grid-template-columns:minmax(0,1fr)}.pitch{grid-template-columns:minmax(0,1fr)}.files dl{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){.pitch{grid-template-columns:minmax(0,1fr)}.shelf{gap:12px}.try>div{flex-wrap:wrap}}
+@media(max-width:600px){.relay .why{display:none}.relay b{font-size:18px;gap:7px;margin-top:12px}.eq{height:14px}.eq i{width:3px}.cap{display:block;margin-top:14px;min-height:3.1em}.line-up{margin-top:16px}.set>:nth-child(n+4){display:none}.set>svg{flex-basis:92px}.files dl{grid-template-columns:minmax(0,1fr);gap:24px}
+.shelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.shelf button:last-child{display:none}
+.stage{padding-right:0}.phone{position:relative;right:auto;bottom:auto;width:54%;margin:-25% 0 0 auto;border-radius:24px}.try{margin-top:34px}}
+@media(max-width:900px){.care .in,.android .in{grid-template-columns:minmax(0,1fr)}.trip{max-width:700px}
+.pair{display:block}.pair>.own{display:block;padding:clamp(56px,7.5vw,104px) max(5vw,18px)}.linux .half,.half{display:flex;flex-direction:column;max-width:700px;justify-self:auto}}
+@media(max-width:600px){.macos .in,.web .in{grid-template-columns:minmax(0,1fr);gap:14px}.macos .win{grid-area:auto;margin-top:16px}.browser{grid-column:auto;margin:16px -10px 0}.browser img{aspect-ratio:1/1}
+.which{gap:8px}.which a{padding:0 14px 0 11px;gap:9px;min-height:48px}.which svg{height:24px}.trip{padding-bottom:0}.trip .hand{grid-column:1/15}.trip .hand+.hand{grid-column:17/31}
+.linux .fit{padding:0 8% 12% 0}.slim{width:40%}}
+@media(max-width:430px){.pick button{width:52px;height:52px}}
+@media(max-width:600px){.care .win{aspect-ratio:1;object-fit:cover;object-position:66% 0}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="pause" viewBox="0 0 24 24"><rect x="5.500" y="4" width="4.500" height="16" rx="1.200"/><rect x="14" y="4" width="4.500" height="16" rx="1.200"/></symbol><symbol id="go" viewBox="0 0 24 24"><path d="M6.500 4.600v14.800a1 1 0 0 0 1.500.850l12.500-7.400a1 1 0 0 0 0-1.700L8 3.750a1 1 0 0 0-1.500.850z"/></symbol></defs></svg>
+
+<main>
+<div class="hero">
+<header><a class="logo" href="#"><img src="icon.svg" alt="">Segno</a><a class="hide" href="#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<div class="in" style="width:min(1240px,100% - max(10vw,36px))">
+<div class="pitch">
+<h1>Your music picks&nbsp;up where you left&nbsp;it</h1>
+<div><p>Segno is a music server you run at home, with its own apps for Android, Mac, Linux and Windows. They share one queue, so the album you start on your phone carries on at your desk.</p>
+<div class="go"><a class="btn full" href="#install">Install Segno</a><a class="btn" href="https://github.com/segno-app">Source on GitHub</a></div></div>
+</div>
+<div class="stage" id="stage">
+<div class="app mac" id="mac"><img src="shots/tide-phone-mac.webp" width="1920" height="1200" alt="The Mac app shows Low Tide Radio playing on the phone"></div>
+<div class="app phone" id="phone"><img src="shots/tide-phone-phone.webp" width="640" height="1436" alt="The Android app plays Low Tide Radio"></div>
+</div>
+<div class="try"><div><strong id="lp">Play on</strong><div class="seg" role="group" aria-labelledby="lp"><button data-dev="mac">Mac</button><button data-dev="phone">Phone</button></div></div>
+<div><strong id="la">Pick an album</strong><div class="pick" role="group" aria-labelledby="la"></div></div></div>
+<p class="note">Real screenshots of the Mac and Android apps, playing albums we made up.</p>
+</div>
+</div>
+
+<section class="band queue" id="features"><div class="in">
+<h2>Start on your phone, finish at your desk</h2>
+<p class="lead">Segno Connect keeps all your devices on the same song, at the same second. Tap a device to move the music there.</p>
+<div class="relay" id="relay">
+<button data-r="0"><svg viewBox="0 0 240 170" aria-hidden="true"><g transform="translate(-72)"><rect class="body" x="76" y="2" width="88" height="166" rx="15"/><rect class="slot" x="86" y="20" width="68" height="68" rx="5"/><g class="text"><rect x="86" y="99" width="54" height="6" rx="3"/><rect x="86" y="111" width="34" height="5" rx="2.500"/><circle cx="120" cy="141" r="11"/></g></g></svg><b>Phone<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><span class="why">Breakfast. You put an album on in the kitchen.</span></button>
+<button data-r="1"><svg viewBox="0 0 240 170" aria-hidden="true"><path class="body" d="M64 14q4-10 14-10h84q10 0 14 10l22 68H42z"/><rect class="body" x="8" y="76" width="224" height="68" rx="22"/><rect class="body" x="24" y="130" width="40" height="38" rx="9"/><rect class="body" x="176" y="130" width="40" height="38" rx="9"/><rect class="slot" x="87" y="14" width="66" height="66" rx="5"/><g class="text"><circle cx="42" cy="108" r="13"/><circle cx="198" cy="108" r="13"/><rect x="84" y="100" width="72" height="6" rx="3"/><rect x="84" y="112" width="72" height="6" rx="3"/></g></svg><b>Car<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><span class="why">On the road, the same album plays through Android Auto.</span></button>
+<button data-r="2"><svg viewBox="0 0 240 170" aria-hidden="true"><rect class="body" x="26" y="12" width="188" height="130" rx="10"/><path class="body" d="M4 149h232l-9 14q-3 5-9 5H22q-6 0-9-5z"/><rect class="slot" x="42" y="34" width="84" height="84" rx="5"/><g class="text"><rect x="140" y="40" width="56" height="7" rx="3.500"/><rect x="140" y="56" width="42" height="5" rx="2.500"/><rect x="140" y="70" width="50" height="5" rx="2.500"/><rect x="140" y="84" width="36" height="5" rx="2.500"/><rect x="140" y="98" width="46" height="5" rx="2.500"/></g></svg><b>Mac<span class="eq" aria-hidden="true"><i></i><i></i><i></i></span></b><span class="why">At your desk, the last songs come from the good speakers.</span></button>
+<div class="fly" aria-hidden="true"></div></div>
+<p class="cap"></p>
+<div class="line-up"><button id="hold" aria-label="Pause the animation"></button><span id="ls"></span><span id="ln"></span><div class="bar"><i></i></div></div>
+<div class="three">
+<div><h3>Every app is a remote</h3><p>Pause, skip, seek or reorder from wherever you are. The device that plays follows.</p></div>
+<div><h3>Music moves only when you say so</h3><p>Choose another device under Play On and it carries on at the same place. Opening an app never takes over the sound.</p></div>
+<div><h3>Earlier queues stay around</h3><p>Start something new without losing the last queue. Pick an earlier one and it continues where it stopped.</p></div>
+</div></div></section>
+
+<section class="band albums"><div class="in">
+<h2>Made for people who play whole albums</h2>
+<p class="lead">Covers lead, and each album lends the app its colour. Pick one: this page does the same.</p>
+<div class="shelf" id="shelf"></div>
+<div class="three">
+<div><h3>Continue any album</h3><p>The ring on a cover shows how far you got. Segno remembers your place in each unfinished album for two weeks, on all your devices.</p></div>
+<div><h3>No gaps between songs</h3><p>Live recordings and concept albums run straight through, the way they were made.</p></div>
+<div><h3>Even loudness</h3><p>Segno measures every album itself. Songs of one album keep their quiet and loud moments, and a mix of songs stays level.</p></div>
+</div></div></section>
+
+<section class="band djs"><div class="in">
+<h2>Or let the DJ choose</h2>
+<p class="lead">Can’t decide what to play? Turn on DJ mode. It plays whole albums from your own library, led by your ratings, and you can tell it what you’d rather not hear.</p>
+<div class="set" id="set" aria-hidden="true"></div>
+</div></section>
+
+<section class="band files"><div class="in">
+<h2>Easy to live with</h2>
+<p class="lead">Segno looks after your collection, so you can get on with listening.</p>
+<dl>
+<div><dt>Your files stay as they are</dt><dd>Segno never writes into a music file. Ratings, covers and play counts live in its own database.</dd></div>
+<div><dt>Drop albums into an inbox</dt><dd>Put a folder in the inbox and Segno files it into the library. Replaced and deleted albums go to its trash first.</dd></div>
+<div><dt>Covers find themselves</dt><dd>Segno takes the cover from the album’s folder. If there is none, it asks Deezer and Apple. You can always upload your own.</dd></div>
+<div><dt>Artists sorted out</dt><dd>Discographies by year, albums with several discs, guests, and compilations with the right name on every song.</dd></div>
+<div><dt>One library, everyone’s own taste</dt><dd>Give everyone at home an account. You share the music, and each of you has your own ratings and history, on all your devices.</dd></div>
+<div><dt>Runs on what you have</dt><dd>A small computer is enough, even a Raspberry Pi. It’s one program with one small database, backed up every day.</dd></div>
+<div><dt>An open API of its own</dt><dd>Segno Connect does more than the Subsonic protocol allows, so Segno has its own API. It’s documented, and you can build on it.</dd></div>
+<div><dt>Private by design</dt><dd>No analytics, ads or tracking. To listen away from home, we recommend a VPN or a reverse proxy, since Segno itself speaks plain HTTP.</dd></div>
+</dl></div></section>
+
+<section class="band care"><div class="in">
+<div><h2>Pick the cover you like best</h2>
+<p class="lead">Not happy with a picture? Segno shows you what the album folder, Deezer and Apple have, side by side. One click, and all your apps show the one you chose.</p>
+<p class="go"><a class="btn" href="server.html">See how you look after your music</a></p></div>
+<img class="win" src="clients/server-covers.webp" width="2000" height="1240" loading="lazy" alt="Find artwork in the browser: three covers for the album Kite Weather, each with a button Use this">
+</div></section>
+
+<section class="apps" id="apps"><div class="band intro"><div class="in">
+<h2>An app that belongs on each system</h2>
+<p class="lead">The same views everywhere, built with each system’s own parts. Know one and you know them all.</p>
+<ul class="which">
+<li><a href="android.html"><svg viewBox="0 0 60 92" aria-hidden="true"><rect x="6" y="2" width="48" height="88" rx="9" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="13" y="14" width="34" height="34" rx="3" fill="var(--raw)"/><path d="M13 58h26M13 66h16" stroke="var(--tint)" stroke-width="3.500" stroke-linecap="round"/><circle cx="30" cy="78" r="5" fill="var(--tint)"/></svg>Android</a></li>
+<li><a href="mac.html"><svg viewBox="0 0 136 92" aria-hidden="true"><rect x="16" y="6" width="104" height="70" rx="7" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="28" y="20" width="38" height="38" rx="3" fill="var(--raw)"/><path d="M76 24h32M76 34h26M76 44h32M76 54h20" stroke="var(--tint)" stroke-width="3.500" stroke-linecap="round"/><path d="M4 80h128c0 6-4 9-9 9H13c-5 0-9-3-9-9z" fill="var(--tint)"/></svg>Mac</a></li>
+<li><a href="linux.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="10" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><path d="M4 22h118" stroke="var(--tint)" stroke-width="2.500"/><circle cx="111" cy="13" r="4" fill="var(--tint)"/><rect x="46" y="10" width="34" height="6" rx="3" fill="var(--tint)"/><g fill="var(--raw)"><rect x="14" y="32" width="28" height="28" rx="3"/><rect x="49" y="32" width="28" height="28" rx="3"/><rect x="84" y="32" width="28" height="28" rx="3"/></g><path d="M14 74h98" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Linux</a></li>
+<li><a href="windows.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="4" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><path d="M88 14h7M100 10.500h7v7h-7zM112 10.500l6 7m0-7-6 7" stroke="var(--tint)" stroke-width="2" fill="none"/><rect x="13" y="24" width="24" height="52" rx="2" fill="var(--deep)"/><path d="M18 32h14M18 41h14M18 50h10" stroke="var(--tint)" stroke-width="3" stroke-linecap="round"/><rect x="46" y="24" width="30" height="30" rx="2" fill="var(--raw)"/><rect x="83" y="24" width="30" height="30" rx="2" fill="var(--raw)"/><path d="M46 68h67" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Windows</a></li>
+<li><a href="web-player.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="10" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="14" y="13" width="98" height="13" rx="6.500" fill="var(--tint)"/><rect x="14" y="36" width="40" height="40" rx="3" fill="var(--raw)"/><path d="M66 42h44M66 54h34M66 66h40" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Any browser</a></li>
+</ul></div></div>
+
+<div class="band own android" id="on-android"><div class="in">
+<div class="say"><h3>Segno for Android</h3>
+<p>Take your music along. Choose the albums and playlists that stay on your phone, and they play without a connection. In the car, Android Auto puts them on the big screen.</p>
+<p>At home, the phone is a remote for your other devices.</p>
+<a class="src" href="android.html">More about Segno for Android</a></div>
+<div class="trip">
+<img class="hand" src="shots/lantern-phone-phone.webp" width="640" height="1436" loading="lazy" alt="The Android app plays Lantern Season; its large cover fills the top of the phone">
+<img class="hand" src="clients/android-home.webp" width="640" height="1436" loading="lazy" alt="Home in the Android app, with recently played and new albums"></div>
+</div></div>
+
+<div class="band own macos" id="on-mac"><div class="in">
+<div class="say"><h3>Segno for Mac</h3><p class="need">For macOS 26 on Apple silicon</p><a class="src" href="mac.html">More about Segno for Mac</a></div>
+<div class="say"><p>Covers fill the window, and the player floats above them on the glass of macOS 26. Menus, shortcuts and dragging work the way your Mac does, and when you close the window, the music plays on.</p></div>
+<img class="win" src="clients/mac-home.webp" width="2160" height="1360" loading="lazy" alt="Home in the Mac app: rows of album covers, the queue at the right, and the glass player floating over the covers">
+</div></div>
+
+<div class="pair">
+<div class="own linux" id="on-linux"><div class="half">
+<div class="say"><h3>Segno for Linux</h3>
+<p>Give it the whole screen, or a narrow strip beside your work. The app rearranges itself to fit.</p>
+<p class="need">For Ubuntu 26.04 with GNOME, on Intel, AMD or ARM</p><a class="src" href="linux.html">More about Segno for Linux</a></div>
+<div class="fit"><img class="win" src="clients/linux-wide.webp" width="1900" height="1260" loading="lazy" alt="The Linux app in a wide window: the page of the album Under Glass">
+<img class="win slim" src="clients/linux-narrow.webp" width="780" height="1380" loading="lazy" alt="The same app in a narrow window, with its sections at the bottom"></div>
+</div></div>
+<div class="own windows" id="on-windows"><div class="half">
+<div class="say"><h3>Segno for Windows</h3>
+<p>Now Playing gives the whole window to the album: the cover large, its songs beside it. A mini player and buttons in the taskbar keep the music at hand while you work.</p>
+<p class="need">For Windows 11 or 10 (22H2), on Intel, AMD or ARM</p><a class="src" href="windows.html">More about Segno for Windows</a></div>
+<div class="fit"><img class="win" src="clients/windows-playing.webp" width="1920" height="1291" loading="lazy" alt="Now Playing in the Windows app: the large cover of Nine Miles of Salt, the controls below it and the album’s songs at the right"></div>
+</div></div>
+</div>
+
+<div class="band own web" id="on-web"><div class="in">
+<div class="say"><h3>And in any browser</h3><a class="src" href="web-player.html">More about the web player</a></div>
+<div class="say"><p>On a computer that isn’t yours? Open your own server’s address, sign in, and your library and queue are there. The player comes with the server, so there’s nothing to install.</p></div>
+<div class="browser"><p class="url"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span>your-server:7440<b>/player/</b></span></p>
+<img src="clients/web-player.webp" width="1920" height="1140" loading="lazy" alt="The web player shows the album Low Tide Radio with its songs, and the queue beside it"></div>
+</div></div>
+</section>
+
+<section class="band setup" id="install"><div class="in">
+<h2>Set up the server</h2><p class="lead">Segno runs on Linux, on a PC or on a Raspberry Pi 3 or newer with a 64-bit system. Use Docker, or the package for Debian 13. Both bring everything Segno needs.</p>
+<div class="ways">
+<div><h3>With Docker</h3><p>Make a folder for Segno, with a place for its data, your library and the inbox.</p>
+<div class="cmd"><pre>mkdir segno &amp;&amp; cd segno
+mkdir -p music/library music/inbox
+mkdir -m 700 data</pre><button>Copy</button></div>
+<p>Start Segno in it.</p>
+<div class="cmd"><pre>docker run -d --name segno \
+  --restart unless-stopped --stop-timeout 30 \
+  --user "$(id -u):$(id -g)" -p 7440:7440 \
+  -v "$PWD/data:/data" -v "$PWD/music:/music" \
+  ghcr.io/segno-app/segno</pre><button>Copy</button></div></div>
+<div><h3>On Debian 13</h3><p>Download the package from <a href="https://github.com/segno-app/segno/releases/latest">the releases on GitHub</a> and install it.</p>
+<div class="cmd"><pre>sudo apt install ./segno_*.deb</pre><button>Copy</button></div>
+<p>Say where your library and inbox are, two folders on the same disk. <a href="https://github.com/segno-app/segno/blob/main/docs/install.md#debian-13-package">The install guide</a> shows how to make them.</p>
+<div class="cmd"><pre>sudoedit /etc/segno/segno.toml</pre><button>Copy</button></div>
+<p>Start Segno.</p>
+<div class="cmd"><pre>sudo systemctl start segno</pre><button>Copy</button></div></div>
+</div>
+<h3>Then play something</h3>
+<ol>
+<li>Open port 7440 of that computer in a browser and create your account. The first one is the admin.</li>
+<li>Copy an album into the inbox, as a folder with its songs. Segno files it into your library about a minute later.</li>
+<li>Play it right there in the browser, or sign in with an app.</li>
+</ol></div></section>
+
+</main>
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+
+<script src="site.js"></script>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),all=(s,r=document)=>[...r.querySelectorAll(s)];
+const ico=n=>`<svg class="i" aria-hidden="true"><use href="#${n}"/></svg>`;
+const range=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
+/* Covers: 200 x 200 drawings. u makes gradient ids unique, as a cover is on the page more than once. */
+const covers={
+tide:u=>`<defs><linearGradient id="${u}a" x2="0" y2="1"><stop stop-color="#0f4d5c"/><stop offset="1" stop-color="#8fd3cf"/></linearGradient><linearGradient id="${u}b" x2="0" y2="1"><stop stop-color="#2f8f98"/><stop offset="1" stop-color="#07303b"/></linearGradient></defs>
+<path fill="url(#${u}a)" d="M0 0h200v130H0z"/><circle cx="78" cy="104" r="46" fill="#f6efd2"/><path fill="#5fb0b3" d="M0 112q30-14 62-6t70-3 68 5v24H0z" opacity=".75"/><path fill="url(#${u}b)" d="M0 124h200v76H0z"/>
+<path d="M44 134h70M54 143h50M40 153h64M60 163h34M52 174h40" stroke="#f6efd2" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+<path d="M200 200V140q-26-14-46 0t-44 36l-10 24z" fill="#04212a"/><path d="M200 146q-24-12-42 2t-34 26q30-22 76-16z" fill="#0e4450"/>
+<path d="M150 142 160 44l10 98M153 116h14M155 94h10M157 72h6M153 116l12-22M167 116l-12-22M155 94l8-22M165 94l-8-22" stroke="#04212a" stroke-width="2.600" fill="none"/><circle cx="160" cy="42" r="5" fill="#ff6b4a"/>
+<path d="M146 30a20 20 0 0 0 0 24M174 30a20 20 0 0 1 0 24M135 20a36 36 0 0 0 0 44M185 20a36 36 0 0 1 0 44" stroke="#f6efd2" stroke-width="2.600" fill="none" stroke-linecap="round"/>`,
+lantern:u=>`<defs><radialGradient id="${u}a" cy=".62"><stop stop-color="#ffe2a0"/><stop offset=".55" stop-color="#ff8a4c"/><stop offset="1" stop-color="#d63d26"/></radialGradient></defs>
+<path fill="#4a1218" d="M0 0h200v200H0z"/><path fill="#6d1c1f" d="M0 200V92q40-30 88-8t112-22v138z"/>
+${[[58,96,1.150],[150,62,.75],[158,158,.95]].map(([x,y,s])=>`<g transform="translate(${x} ${y}) scale(${s})"><path d="M0-240V-46" stroke="#f3b98a" stroke-width="1.500"/><circle r="66" fill="#ff8a4c" opacity=".14"/><ellipse rx="48" ry="42" fill="url(#${u}a)"/><path d="M-41-22q41 12 82 0M-48-4q48 14 96 0M-45 15q45 13 90 0M-34 29q34 9 68 0" stroke="#a62a1c" stroke-width="1.800" fill="none" opacity=".7"/><path d="M-17-46h34v7h-34zM-17 38h34v7h-34z" fill="#240a0e"/><path d="M0 45v26M-5 45v18M5 45v18" stroke="#ffcf7a" stroke-width="2"/></g>`).join('')}`,
+tram:u=>`<defs><linearGradient id="${u}a" x2="0" y2="1"><stop stop-color="#23304a"/><stop offset="1" stop-color="#8a6a5a"/></linearGradient><linearGradient id="${u}b" x2="0" y2="1"><stop stop-color="#f7c83e"/><stop offset="1" stop-color="#d1901c"/></linearGradient></defs>
+<path fill="url(#${u}a)" d="M0 0h200v200H0z"/><path fill="#1a2238" d="M0 60h26V40h22v34h16v96H0zM200 48h-20V30h-24v52h-14v88h58z"/>
+<path d="M8 74h6v8H8zM32 54h7v9h-7zM32 76h7v9h-7zM8 96h6v8H8zM164 44h7v9h-7zM184 64h7v9h-7zM184 88h7v9h-7z" fill="#f7c83e" opacity=".75"/>
+<path d="M0 166h200v34H0z" fill="#11172a"/><path d="M78 166 40 200M122 166l38 34" stroke="#c9a45a" stroke-width="3"/><path d="M0 14 200 22M100 18l-14 14h28z" stroke="#0d1222" stroke-width="2" fill="none"/>
+<path d="M56 46q0-14 14-14h60q14 0 14 14v112q0 10-10 10H66q-10 0-10-10z" fill="url(#${u}b)"/><path d="M130 32q14 0 14 14v112q0 10-10 10h-8V32z" fill="#a96c10" opacity=".45"/>
+<rect x="64" y="58" width="72" height="50" rx="6" fill="#fff0bd"/><path d="M64 88h72v14a6 6 0 0 1-6 6H70a6 6 0 0 1-6-6z" fill="#e8b765"/><path d="M100 58v50" stroke="#b27a18" stroke-width="3"/><path d="M76 108V92a7 7 0 0 1 14 0v16zM112 108V88a7 7 0 0 1 14 0v20z" fill="#2a2030"/><circle cx="83" cy="80" r="6" fill="#2a2030"/><circle cx="119" cy="76" r="6" fill="#2a2030"/>
+<rect x="76" y="39" width="48" height="13" rx="3" fill="#241c14"/><path d="M82 45.500h36" stroke="#ffd96b" stroke-width="4" stroke-dasharray="5 2"/><circle cx="100" cy="134" r="12" fill="#fffbe6"/><circle cx="100" cy="134" r="22" fill="#fff3b8" opacity=".3"/><path d="M56 118h88" stroke="#8f5a0c" stroke-width="3"/><path d="M62 160h76v9H62z" fill="#3a2a18"/>`,
+glass:u=>`<defs><linearGradient id="${u}a" x2="0" y2="1"><stop stop-color="#d8edc4"/><stop offset="1" stop-color="#7fb77e"/></linearGradient></defs>
+<path fill="#123524" d="M0 0h200v200H0z"/><path d="M26 200V98a74 74 0 0 1 148 0v102z" fill="url(#${u}a)"/>
+<g fill="#4c8f57" opacity=".75"><path d="M100 200q-6-60 6-108 14 50 2 108zM64 200q-20-40-10-82 22 36 20 82zM140 200q14-44 6-86-22 34-18 86z"/></g>
+<path d="M100 24v176M63 34v166M137 34v166M26 98h148M26 146h148M100 98 48 46M100 98l52-52" stroke="#f3faec" stroke-width="3" fill="none"/><path d="M26 200V98a74 74 0 0 1 148 0v102" stroke="#f3faec" stroke-width="6" fill="none"/>
+${[[22,200,-28,1.100],[60,206,-8,.9],[178,200,26,1.150],[138,206,10,.85]].map(([x,y,r,s])=>`<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})"><path d="M0 0q-34-46 0-110 34 64 0 110z" fill="#1f6b3c"/><path d="M0 0q34-46 0-110z" fill="#0f4527"/><path d="M0 0v-100M0-24l-13-13M0-46l-14-14M0-68l-9-10M0-24l13-13M0-46l14-14M0-68l9-10" stroke="#a9d59a" stroke-width="1.600"/></g>`).join('')}`,
+salt:u=>`<defs><linearGradient id="${u}a" x2="0" y2="1"><stop stop-color="#5a2c5e"/><stop offset=".6" stop-color="#e2708c"/><stop offset="1" stop-color="#ffc9b0"/></linearGradient><linearGradient id="${u}b" x2="0" y2="1"><stop stop-color="#ffd9cc"/><stop offset="1" stop-color="#d9879f"/></linearGradient></defs>
+<path fill="url(#${u}a)" d="M0 0h200v116H0z"/><circle cx="146" cy="50" r="20" fill="#fff1e2"/><path d="M0 116V92l26-20 20 14 30-30 34 34 22-14 30 22 38-18v36z" fill="#a34a70"/><path d="m76 56 34 34 10 26H84z" fill="#7c3560"/><path d="M0 92l26-20 6 44H0z" fill="#8a3d66"/>
+<path fill="url(#${u}b)" d="M0 114h200v86H0z"/><path d="M0 128l40-8 34 10 48-9 34 8 44-7M18 160l22-32M74 130l-14 34 46 12 16-55M60 164l-42-4-18 14M106 176l54-14-4-33M160 162l40 10M60 164l-10 36M106 176l6 24" stroke="#b95f80" stroke-width="1.800" fill="none" opacity=".8"/>
+<ellipse cx="68" cy="152" rx="36" ry="4" fill="#7c3560" opacity=".5"/><path d="M36 122q0-9 9-9h40q12 0 14 14v18H36z" fill="#fff6ee"/><path d="M36 134h63v11H36z" fill="#3f8f9b"/><path d="M44 119h16v11H44zM66 119h12v26H66z" fill="#4b2850"/><path d="M99 143h14" stroke="#4b2850" stroke-width="3"/><circle cx="58" cy="147" r="7" fill="#2f1a35"/><circle cx="58" cy="147" r="2.500" fill="#fff6ee"/>`};
+/* rate: stars, heard: per cent of an unfinished album */
+const albums=[
+{id:'tide',name:'Low Tide Radio',by:'Harbour Signal',year:2019,h:200,c:.8,rate:5,heard:0,songs:[['Slack Water',254],['Long Wave',312],['The Lighthouse Keeper’s Set',387],['Pebble Static',198],['Offshore Forecast',341],['Kelp',226],['Night Ferry Frequency',405],['Sign-Off',289]]},
+{id:'lantern',name:'Lantern Season',by:'Orchard Street Trio',year:2022,h:38,c:1.050,rate:4,heard:62,songs:[['First Match',201],['Paper and Wire',276],['Courtyard, Late',344],['Everyone Came',233],['Red Thread',298],['A Slow Procession',421],['Wax',187],['Morning Sweepers',315]]},
+{id:'tram',name:'Last Tram Home',by:'The Late Fares',year:2015,h:268,c:.8,rate:4,heard:0,songs:[['Doors Closing',178],['Line Seven',243],['Window Seat',262],['Inspector',205],['Two Stops Early',291],['Overhead Wires',334],['Depot',219],['Walk the Rest',367]]},
+{id:'glass',name:'Under Glass',by:'Fern & Wire',year:2024,h:147,c:.95,rate:0,heard:28,songs:[['Condensation',282],['Tendrils',246],['Tropical Wing, Closed',318],['Potting Shed Blues',207],['Moss Clock',359],['Humid',231],['What the Fig Said',274],['Vents Open',396]]},
+{id:'salt',name:'Nine Miles of Salt',by:'Ines Moor',year:2020,h:8,c:.95,rate:3,heard:0,songs:[['Caravan',236],['White Ground',329],['Mirage Etiquette',254],['Radiator',192],['Mile Five',287],['The Rental Company Called',213],['Pink Hour',376],['Tyre Tracks',301]]}];
+const s={a:0,dev:'phone'};
+const esc=x=>x.replace(/&/g,'&amp;');
+const art=(a,u)=>`<svg viewBox="0 0 200 200" role="img" aria-label="Cover of ${esc(a.name)}">${covers[a.id](u+a.id)}</svg>`;
+
+$('.pick').innerHTML=albums.map((a,i)=>`<button data-a="${i}" title="${esc(a.name)}">${art(a,'p')}</button>`).join('');
+$('#shelf').innerHTML=albums.map((a,i)=>`<button data-a="${i}"><span class="c">${art(a,'s')}${a.rate?`<span class="rate" aria-label="${a.rate} stars">${a.rate}</span>`:''}${a.heard?`<svg class="ring" viewBox="0 0 20 20" role="img" aria-label="${a.heard} % heard" fill="none" stroke-width="3.600"><circle cx="10" cy="10" r="8" stroke="#ffffff38"/><circle cx="10" cy="10" r="8" stroke="#fff" pathLength="100" stroke-dasharray="${a.heard} 100" transform="rotate(-90 10 10)"/></svg>`:''}</span>${esc(a.name)}<em>${esc(a.by)}</em></button>`).join('');
+
+const fly=$('.fly'),relay=$('#relay'),devs=all('[data-r]'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const r={dev:0,at:0,on:!calm,seen:false,own:false,last:0};
+const spot=()=>{const b=$('.slot',devs[r.dev]).getBoundingClientRect(),o=relay.getBoundingClientRect();return[b.left-o.left,b.top-o.top,b.width/100]};
+const css=([x,y,k],up=0)=>`translate(${x}px,${y-up}px) scale(${k})`;
+function move(to,jump){const from=spot();r.dev=to;const end=spot();fly.style.transform=css(end);
+ if(!jump&&!calm)fly.animate([{transform:css(from)},{transform:css(from.map((v,i)=>(v+end[i])/2),34)},{transform:css(end)}],{duration:900,easing:'cubic-bezier(.5,0,.2,1)'});
+ devs.forEach((b,i)=>b.ariaPressed=i===to);$('.cap').textContent=$('.why',devs[to]).textContent}
+function song(){const l=albums[s.a].songs,sum=l.reduce((n,x)=>n+x[1],0);let left=r.at*sum,i=0;while(i<l.length-1&&left>=l[i][1])left-=l[i++][1];
+ $('.bar i').style.transform=`scaleX(${r.at})`;if($('#ls').textContent!==l[i][0])$('#ls').textContent=l[i][0];$('#ln').textContent=`${i+1} of ${l.length}`}
+function hold(on){r.on=on;$('#hold').innerHTML=ico(on?'pause':'go');$('#hold').ariaLabel=on?'Pause the animation':'Play the animation';relay.classList.toggle('still',!on)}
+function run(now){const d=Math.min(now-r.last,100);r.last=now;if(r.on&&r.seen){r.at+=d/18000;if(r.at>=1){r.at=0;r.own=false}
+  const to=Math.min(2,Math.floor(r.at*3));if(!r.own&&to!==r.dev)move(to);song()}requestAnimationFrame(run)}
+new IntersectionObserver(e=>r.seen=e[0].isIntersecting,{threshold:.3}).observe(relay);
+new ResizeObserver(()=>move(r.dev,true)).observe(relay);
+
+const wave=n=>`<svg class="wave" viewBox="0 0 200 64" preserveAspectRatio="none">${range(25,i=>{const v=5+24*Math.abs(Math.sin(i*.9+n*2)*Math.sin(i*.31+n));return`<rect x="${i*8+2}" y="${(32-v).toFixed(1)}" width="4" height="${(v*2).toFixed(1)}" rx="2"/>`})}</svg>`;
+$('#set').innerHTML=[1,3,4,2].map((i,n)=>art(albums[i],'d')+wave(n)).join('');
+
+const src=(a,id,dev=s.dev)=>`shots/${a.id}-${dev}-${id}.webp`;
+const load=url=>{const i=new Image;i.src=url;return i};
+const ahead=(a,dev)=>['mac','phone'].forEach(id=>load(src(a,id,dev)));
+function draw(){const a=albums[s.a],root=document.documentElement;
+ root.style.setProperty('--h',a.h);root.style.setProperty('--c',a.c);
+ const pics=['mac','phone'].map(id=>load(src(a,id)));
+ Promise.allSettled(pics.map(i=>i.decode())).then(()=>{if(a!==albums[s.a]||!pics[0].src.endsWith(src(a,'mac')))return;
+  pics.forEach((i,n)=>{const e=$(n?'#phone':'#mac');if(e.lastElementChild.src===i.src)return;
+   i.alt=`The ${n?'Android':'Mac'} app ${s.dev===e.id?'plays':'shows'} ${a.name}${s.dev===e.id?'':` playing on the ${n?'Mac':'phone'}`}`;
+   e.append(i);setTimeout(()=>{while(e.firstElementChild!==i)e.firstElementChild.remove()},500)})});
+ all('[data-dev]').forEach(b=>b.ariaPressed=b.dataset.dev===s.dev);all('.pick button').forEach((b,i)=>b.ariaPressed=i===s.a);
+fly.innerHTML=art(a,'r');song();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.a)s.a=+d.a;else if(d.dev)s.dev=d.dev;
+ else if(d.r){r.own=true;move(+d.r);return}else if(b.id==='hold'){hold(!r.on);return}
+ else if(b.parentElement.className==='cmd'){navigator.clipboard.writeText($('pre',b.parentElement).textContent).then(()=>b.textContent='Copied',()=>b.textContent='Select it');setTimeout(()=>b.textContent='Copy',1600);return}
+ else return;draw()});
+for(const on of ['pointerover','focusin'])document.addEventListener(on,e=>{const d=e.target.closest('[data-a],[data-dev]')?.dataset;if(d)ahead(albums[d.a??s.a],d.dev??s.dev)});
+hold(r.on);draw();move(0,true);requestAnimationFrame(run);
+}
+</script>
+</body>
+</html>

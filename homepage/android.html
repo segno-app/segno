@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en" class="android">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segno for Android</title>
+<meta name="description" content="Segno for Android: large covers, albums that play without a connection, Android Auto, and a remote for your other devices.">
+<meta name="theme-color" content="#1b1310">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* The opening is one phone, with what a thumb can do on it written beside the place where it does it. */
+.open{overflow:clip}.open .in{text-align:center}.open .lead{margin:18px auto 0}.open .go{justify-content:center}
+.thumb{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,330px) minmax(0,1fr);gap:0 28px;margin-top:clamp(34px,4vw,56px);text-align:left}
+.thumb .hand{grid-column:2;grid-row:1}
+.thumb ul{list-style:none;margin:0;padding:0;grid-row:1;position:relative}
+.thumb li{position:absolute;top:var(--at);width:100%;border-top:2px solid var(--raw);padding-top:12px}
+.thumb ul:first-of-type li{padding-right:18%}.thumb ul:last-of-type li{padding-left:18%}
+.thumb p,.trio p{color:var(--soft);margin-top:6px}
+/* Three sheets, each lower than the one before */
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px clamp(24px,6vw,92px);margin-top:52px}
+.trio>div:nth-child(2){margin-top:70px}.trio>div:nth-child(3){margin-top:140px}
+.trio .hand{margin-top:24px}
+.raw .three{border-top:2px solid var(--dark);padding-top:26px}
+@media(max-width:820px){.thumb{grid-template-columns:minmax(0,1fr);gap:0}.thumb .hand{grid-column:1;width:min(100%,300px);margin:0 auto 30px}.thumb ul{grid-row:auto}.thumb li{position:static;padding:12px 0 22px!important}}
+@media(max-width:600px){.trio{grid-template-columns:minmax(0,1fr);gap:46px}.trio>div:nth-child(n){margin-top:0}.trio .hand{aspect-ratio:640/860;object-fit:cover;object-position:50% 100%}.trio>div:first-child .hand{object-position:50% 0}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html" aria-current="page">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<h1>Your library, under your&nbsp;thumb</h1>
+<p class="lead">Segno for Android gives the cover the top of the screen and keeps everything else in reach. What you start here goes on at your desk, and the other way round.</p>
+<p class="go"><a class="btn full" href="#get">How to get it</a></p>
+<div class="thumb">
+<ul><li style="--at:17%"><h3>Swipe the cover</h3><p>To the next song, or back to the one before.</p></li><li style="--at:62%"><h3>See the song ahead</h3><p>The wave shows its quiet and loud parts. Slide along it to get to the one you like.</p></li></ul>
+<img class="hand" src="shots/lantern-phone-phone.webp" width="640" height="1436" alt="Now Playing on the phone: the cover of Lantern Season, the song Courtyard, Late, its wave, and the controls below">
+<ul><li style="--at:55.500%"><h3>Tap to move the music</h3><p>This button says where the music plays, and it sends it somewhere else.</p></li><li style="--at:91%"><h3>Swipe up for the queue</h3><p>What comes next is one move away.</p></li></ul>
+</div></div></div></div>
+
+<section class="band deep"><div class="in">
+<h2>Made for a phone that moves around</h2>
+<div class="trio">
+<div><h3>Take albums with you</h3><p>Every album has a page in its own colour. Choose Prefer offline in its menu, and it stays on the phone and plays without a connection.</p><img class="hand" src="clients/android-album.webp" width="640" height="1436" loading="lazy" alt="The page of the album Night Shift at the Observatory: the cover, Play, and the list of songs"></div>
+<div><h3>Rearrange the evening</h3><p>Hold a song to move it, swipe to take it out. Albums stay together, so you can move a whole one at once.</p><img class="hand" src="clients/android-queue.webp" width="640" height="1436" loading="lazy" alt="The queue on the phone, with the songs of three albums under their covers"></div>
+<div><h3>Send it to the good speakers</h3><p>Play on lists your devices that are awake. Choose one, and the song carries on there from the same place.</p><img class="hand" src="clients/android-play-on.webp" width="640" height="1436" loading="lazy" alt="Play on: a list with this phone, a Mac, a Linux and a Windows computer"></div>
+</div></div></section>
+
+<section class="band raw"><div class="in">
+<h2>Out of the house</h2>
+<div class="three">
+<div><h3>In the car</h3><p>Android Auto brings your albums, DJs, playlists and earlier queues to the big screen.</p></div>
+<div><h3>On the way</h3><p>On a mobile network Segno sends smaller files, and the next songs are fetched before you need them.</p></div>
+<div><h3>With headphones</h3><p>Their buttons work, and so does the lock screen. Pull the headphones out and the music pauses.</p></div>
+</div></div></section>
+<section class="band get" id="get"><div class="in">
+<h2>Get Segno for Android</h2>
+<!-- The download: change the next line when there is one. -->
+<div><p class="lead">There’s no download yet. When the app is out, it will be right here. Your server can be ready before it.</p><p class="go"><a class="btn full" href="index.html#install">Set up the server</a></p></div>
+<p class="need">For Android 16 or newer</p>
+</div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html" aria-current="page">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+</body>
+</html>

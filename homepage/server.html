@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en" class="server">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Look after your Segno server</title>
+<meta name="description" content="Manage Segno in the browser: choose the best cover, drop albums into the inbox, bring replaced ones back, and give everyone at home an account.">
+<meta name="theme-color" content="#191510">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* The cover finder is the opening. The three pictures are what Segno found for one album; a click colours the page, as a new
+   cover does in the apps. */
+.top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px 5vw;align-items:end}.top .lead{margin:0}
+.found{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2.4vw,32px);margin-top:clamp(34px,4vw,56px)}
+.found button{text-align:left;display:grid;grid-template-columns:1fr auto;align-content:start;gap:2px 12px;padding:clamp(8px,1.2vw,16px);border:1.5px solid var(--line);border-radius:16px;background:var(--deep)}
+.found img{grid-column:1/3;width:100%;aspect-ratio:1;height:auto;border-radius:8px;object-fit:cover;margin-bottom:12px}
+.found b{font:700 21px/1.3 var(--show)}.found span{color:var(--soft)}.found em{grid-column:1/3;font-style:normal;color:var(--soft)}
+.found button:hover{border-color:var(--ink)}.found [aria-pressed=true]{border-color:var(--raw);box-shadow:0 0 0 2px var(--raw)}
+.pickme{margin-top:18px;min-height:1.6em;color:var(--tint);font-weight:500}
+.real .in{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,5fr);gap:36px 5vw;align-items:center}.real p{color:var(--soft);margin-top:16px}
+.drop .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:36px 5vw;align-items:center}.drop p{margin-top:16px}
+/* The way of an album: in, kept, and out again */
+.way{list-style:none;margin:44px 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.way li{border-top:3px solid var(--raw);padding:22px 32px 0 0;position:relative}.way li:before{content:"";position:absolute;top:-10px;left:0;width:17px;height:17px;border-radius:50%;background:var(--raw)}
+.way li:last-child{border-top-style:dashed}.way p,.people p{color:var(--soft);margin-top:8px}
+.people .in{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:36px 5vw;align-items:center}.people h3{margin-top:28px}
+@media(max-width:820px){.top,.real .in,.drop .in,.people .in{grid-template-columns:minmax(0,1fr)}.real .win,.people .win{order:2}}
+@media(max-width:600px){.found{grid-template-columns:minmax(0,1fr)}.found button{grid-template-columns:112px minmax(0,1fr);gap:0 16px;align-content:center}.found img{grid-column:1;grid-row:1/4;margin:0}.found em{grid-column:2}
+/* On a phone the pictures leave the sidebar out */
+.win{aspect-ratio:1;object-fit:cover;object-position:66% 0}.drop .win{object-position:63% 0}.people .win{object-position:53% 0}.own .win{object-position:40% 0}
+.way{grid-template-columns:minmax(0,1fr)}.way li,.way li:last-child{border-top:0;border-left:3px solid var(--raw);padding:0 0 26px 24px}.way li:before{left:-10px;top:4px}.way li:last-child{border-left-style:dashed;padding-bottom:0}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html" aria-current="page">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html" aria-current="page">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<div class="top"><h1>Which cover would you&nbsp;pick?</h1>
+<p class="lead">You look after Segno in the browser, and covers are the best part of it. When you ask for artwork, Segno looks in the album folder, at Deezer and at Apple, and lays out what it finds.</p></div>
+<div class="found" role="group" aria-label="Three covers for the album Kite Weather">
+<button data-h="235" data-c="0.45" aria-pressed="false"><img src="covers/kites-folder.webp" width="700" height="672" alt="Kite Weather, pale, with a white border"><b>Album folder</b><span>700 × 672</span><em>An old scan with a border</em></button>
+<button data-h="245" data-c="1.05" aria-pressed="false"><img src="covers/kites-apple.webp" width="720" height="720" alt="Kite Weather, sharp, with a blue sky"><b>Apple</b><span>3000 × 3000</span><em>Large, clean and bright</em></button>
+<button data-h="42" data-c="1.05" aria-pressed="false"><img src="covers/kites-deezer.webp" width="720" height="720" alt="Kite Weather with an orange sky"><b>Deezer</b><span>1000 × 1000</span><em>Another edition, at sunset</em></button>
+</div>
+<p class="pickme" role="status">Pick one, and this page takes its colour. The apps do the same.</p>
+</div></div></div>
+
+<section class="band real deep"><div class="in">
+<img class="win" src="clients/server-covers.webp" width="2000" height="1240" loading="lazy" alt="Find artwork in the browser: three covers for the album Kite Weather, each with a button Use this">
+<div><h2>This is where you choose</h2><p>Segno measures how much real detail a picture has, spots scans and borders, and marks its own choice. Yours counts more: press Use this, and it stays until you change your mind.</p><p>It works for pictures of artists too, and playlists take one of your own.</p></div>
+</div></section>
+
+<section class="band drop raw"><div class="in">
+<div><h2>Have a better one? Drop it on</h2><p>Drag a picture from your computer onto the cover, and it’s replaced. Your music files and the picture in the album folder stay as they are.</p></div>
+<img class="win" src="clients/server-album.webp" width="2560" height="1800" loading="lazy" alt="The page of the album Kite Weather, with the menu of its cover open: replace with a file, find artwork, fetch again">
+</div></section>
+
+<section class="band own"><div class="in">
+<h2>Albums come and go safely</h2>
+<ol class="way">
+<li><h3>Inbox</h3><p>Put an album’s folder in. Segno waits until it’s complete, then files it, and shows you what it’s doing.</p></li>
+<li><h3>Library</h3><p>Found a better edition? Put the old one’s album id into its segno.json, and it takes over the place, the ratings and the plays.</p></li>
+<li><h3>Trash</h3><p>Replaced and deleted albums wait here for 30 days. Restore one, or swap the two editions back.</p></li>
+</ol>
+<img class="win" src="clients/server-trash.webp" width="2400" height="1200" loading="lazy" alt="The trash: one replaced and one deleted album, with the days that are left and buttons to swap back and restore">
+</div></section>
+
+<section class="band people deep"><div class="in">
+<img class="win" src="clients/server-statistics.webp" width="2560" height="1600" loading="lazy" alt="Statistics: albums by rating and by decade, and the favourite artists">
+<div><h2>For you, and for everyone at home</h2>
+<h3>See what you really play</h3><p>Your ratings, your favourite artists, and the decades your music comes from.</p>
+<h3>Give everyone an account</h3><p>You share the music. Ratings, plays and queues are each person’s own.</p>
+<h3>Take an album with you</h3><p>Download it as a zip, with its tags in order.</p></div>
+</div></section>
+<section class="band get" id="get"><div class="in"><h2>It comes with Segno</h2>
+<div><p class="lead">Open your server’s address in a browser and sign in. The first account you create looks after the server.</p><p class="go"><a class="btn full" href="index.html#install">Set up the server</a></p></div>
+<p class="need">Nothing else to install<br><a class="src" href="https://github.com/segno-app/segno">Segno on GitHub</a></p></div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="web-player.html">Web player</a><a href="server.html" aria-current="page">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+<script>
+/* A picked cover colours the page. */
+{
+  const covers = [...document.querySelectorAll('.found button')], root = document.documentElement.style;
+  for (const cover of covers) cover.addEventListener('click', () => {
+    covers.forEach(c => c.setAttribute('aria-pressed', c === cover));
+    root.setProperty('--h', cover.dataset.h); root.setProperty('--c', cover.dataset.c);
+    document.querySelector('.pickme').textContent = `The one from ${cover.querySelector('b').textContent.replace('Album', 'the album')} it is.`;
+  });
+}
+</script>
+</body>
+</html>

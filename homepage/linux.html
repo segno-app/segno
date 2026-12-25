@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" class="linux">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segno for Linux</title>
+<meta name="description" content="Segno for Linux: a GNOME app that fits a narrow strip or the whole screen, with media controls in the top bar and a shortcut for everything.">
+<meta name="theme-color" content="#101a13">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* One page of the app in three widths, all equally tall: the widths are the layout. 400, 700 and 1100 points by 720. */
+.sizes{display:grid;grid-template-columns:400fr 700fr 1100fr;gap:clamp(12px,1.8vw,24px);margin:clamp(34px,4vw,56px) 0 0;padding:0;list-style:none}
+.sizes p{margin-top:14px;padding-top:10px;border-top:2px solid var(--raw);font-weight:600}
+.open h1{max-width:17ch}
+.desk{background:var(--deep);padding-inline:0}.desk .in{width:calc(100% - 2*max(5vw,18px))}.desk .say{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 5vw}.desk .lead{margin:0}
+.desk .win{max-width:1560px;width:calc(100% - 2*max(2vw,10px));margin:44px auto 0}
+.type .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 5vw}.type p{margin-top:16px}
+.keys{margin:0;display:grid;grid-template-columns:auto 1fr;gap:0 24px;align-items:center}.keys>*{margin:0;padding:11px 0;border-top:1px solid var(--line)}.keys>*{height:100%}
+.own .three p,.type p{color:var(--soft)}
+@media(max-width:820px){.desk .say,.type .in{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.sizes{grid-template-columns:400fr 700fr;gap:22px 12px}.sizes li:last-child{grid-column:1/3}.sizes p{font-size:15px;line-height:1.35}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html" aria-current="page">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<h1>Takes the room you give&nbsp;it</h1>
+<p class="lead">Segno for Linux is made for GNOME. Pull the window wide on a free evening, or keep it as a narrow strip while you work. It’s the same app, rearranged.</p>
+<p class="go"><a class="btn full" href="#get">How to get it</a></p>
+<ul class="sizes">
+<li><img class="win" src="clients/linux-400.webp" width="800" height="1440" alt="The album Under Glass in a narrow window: the cover above the songs, and the sections at the bottom"><p>Beside your work</p></li>
+<li><img class="win" src="clients/linux-700.webp" width="1400" height="1440" alt="The same album in a window of medium width"><p>Half the screen</p></li>
+<li><img class="win" src="clients/linux-1100.webp" width="2200" height="1440" alt="The same album in a wide window, with the queue beside it"><p>All to itself, with the queue open</p></li>
+</ul></div></div></div>
+
+<section class="band desk"><div class="in"><div class="say"><h2>At home on your desktop</h2>
+<p class="lead">The song shows up where GNOME shows media: behind the clock in the top bar, and on the lock screen. Play, pause and skip from there, or with the keys on your keyboard.</p></div></div>
+<img class="win" src="clients/linux-desktop.webp" width="2560" height="1440" loading="lazy" alt="A GNOME desktop: a text editor, Segno as a narrow strip at the right, and the media controls open below the clock">
+</section>
+
+<section class="band type own"><div class="in">
+<div><h2>Hands on the keyboard</h2><p>Everything in the app can be reached without the mouse. Press <kbd>Ctrl</kbd> <kbd>?</kbd> for the whole list.</p></div>
+<dl class="keys"><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search</dd><dt><kbd>Ctrl</kbd> <kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>Ctrl</kbd> <kbd>P</kbd></dt><dd>Now Playing</dd><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>Go to the song that plays</dd><dt><kbd>F9</kbd></dt><dd>Show or hide the queue</dd></dl>
+</div></section>
+
+<section class="band raw"><div class="in"><div class="three" style="margin-top:0">
+<div><h3>Covers show you the way</h3><p>Press a cover and it travels to its album page, and back again when you leave. If you’ve asked GNOME for less motion, it stays put.</p></div>
+<div><h3>Close it, keep listening</h3><p>While music plays, closing the window only tucks it away.</p></div>
+<div><h3>A normal package</h3><p>A .deb file, for Intel and AMD as well as for ARM. It’s built with GTK 4 and libadwaita.</p></div>
+</div></div></section>
+<section class="band get" id="get"><div class="in">
+<h2>Get Segno for Linux</h2>
+<!-- The download: the version and the file names change with every release. -->
+<div><p class="lead">Version 0.4.0, free and open source.</p><p class="go"><a class="btn full" href="https://github.com/segno-app/segno-desktop/releases/download/v0.4.0/segno-linux-0.4.0-x64.deb">For Intel and AMD</a><a class="btn" href="https://github.com/segno-app/segno-desktop/releases/download/v0.4.0/segno-linux-0.4.0-arm64.deb">For ARM</a></p><p class="note">Install it with <code>sudo apt install ./segno-linux-*.deb</code> in the folder it is in. <a class="src" href="https://github.com/segno-app/segno-desktop/releases/latest">All downloads and notes</a></p></div>
+<p class="need">For Ubuntu 26.04 with GNOME, on Intel, AMD or ARM<br><a class="src" href="index.html#install">You need a Segno server first. Set one up</a></p>
+</div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html" aria-current="page">Linux</a><a href="windows.html">Windows</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+</body>
+</html>

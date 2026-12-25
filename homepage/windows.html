@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en" class="windows">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segno for Windows</title>
+<meta name="description" content="Segno for Windows: a large Now Playing view, a mini player that stays on top, and controls in the taskbar.">
+<meta name="theme-color" content="#1d1213">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* The opening: words at the left, the whole window at the right */
+.open .in{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:36px 4vw;align-items:center}.open .win{width:100%;border-radius:8px}
+/* Tiles. A tile is as large as what it shows. */
+.tiles{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;margin-top:44px}
+.tile{border-radius:8px;background:var(--lift);padding:clamp(22px,2.4vw,34px);overflow:hidden;display:flex;flex-direction:column;gap:8px}
+.tile p{color:var(--soft)}.tile h3{font-size:clamp(21px,2.1vw,27px)}
+.tile .win{border-radius:8px}
+.mini{grid-column:span 7;grid-row:span 2;background:var(--raw);color:var(--dark);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:24px clamp(20px,3vw,40px);align-items:end}.mini p{color:inherit;margin-top:10px}.mini kbd{background:none;border-color:currentColor}
+.task{grid-column:span 5}.task .win{margin-top:auto}.list{grid-column:span 5}
+.big{grid-column:span 8;padding-bottom:0}.big .win{margin:18px 0 0;border-radius:8px 8px 0 0;aspect-ratio:1920/1000;object-fit:cover;object-position:0 0}
+.find{grid-column:span 4;background:var(--deep);outline:1px solid var(--line)}
+.keys{margin:auto 0 0;display:grid;grid-template-columns:auto 1fr;gap:12px 18px;align-items:center;padding-top:20px}.keys dd{margin:0}
+@media(max-width:900px){.open .in{grid-template-columns:minmax(0,1fr)}.tile{grid-column:1/-1}}
+@media(max-width:480px){.mini{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html" aria-current="page">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<div><h1>Give the album the whole window</h1>
+<p class="lead">One click opens Now Playing: the cover as large as it fits, the songs of the album beside it, and the controls right below.</p>
+<p class="go"><a class="btn full" href="#get">How to get it</a></p></div>
+<img class="win" src="clients/windows-playing.webp" width="1920" height="1291" alt="Now Playing in the Windows app: the large cover of Nine Miles of Salt, the controls below it and the album’s songs at the right">
+</div></div></div>
+
+<section class="band deep"><div class="in">
+<h2>Close at hand while you do other things</h2>
+<div class="tiles">
+<div class="tile mini"><div><h3>A player the size of a cover</h3><p>Shrink Segno to a small square that stays on top of your other windows. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>M</kbd> takes you there and back.</p></div><img class="win" src="clients/windows-mini.webp" width="640" height="640" loading="lazy" alt="The mini player: the cover of Nine Miles of Salt with the controls on it"></div>
+<div class="tile task"><h3>Skip a song from the taskbar</h3><p>Point at Segno’s icon for previous, play and next.</p><img class="win" src="clients/windows-taskbar.webp" width="960" height="560" loading="lazy" alt="The preview above the taskbar, with buttons for previous, pause and next"></div>
+<div class="tile list"><h3>Start with a right-click</h3><p>The icon’s menu holds the last albums you played, and Play / Pause. It works before Segno is even open.</p></div>
+<div class="tile big"><h3>Everything in the album’s colour</h3><p>Buttons, sliders and the light behind the page. The next album brings its own.</p><img class="win" src="clients/windows-album.webp" width="1920" height="1280" loading="lazy" alt="The page of the album Nine Miles of Salt in shades of pink, with the queue at the right"></div>
+<div class="tile find"><h3>Keys you already know</h3><p>Search sits in the title bar on every page. The media keys and the player card of Windows work too.</p><dl class="keys"><dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search</dd><dt><kbd>Space</kbd></dt><dd>Play or pause</dd><dt><kbd>Alt</kbd> <kbd>←</kbd></dt><dd>Back</dd><dt><kbd>Ctrl</kbd> <kbd>L</kbd></dt><dd>The song that plays</dd></dl></div>
+</div></div></section>
+<section class="band get" id="get"><div class="in">
+<h2>Get Segno for Windows</h2>
+<!-- The download: the version and the file names change with every release. -->
+<div><p class="lead">Version 0.4.0, free and open source.</p><p class="go"><a class="btn full" href="https://github.com/segno-app/segno-desktop/releases/download/v0.4.0/segno-windows-0.4.0-x64-setup.exe">For Intel and AMD</a><a class="btn" href="https://github.com/segno-app/segno-desktop/releases/download/v0.4.0/segno-windows-0.4.0-arm64-setup.exe">For ARM</a></p><p class="note">Microsoft doesn’t know who made this app, so Windows may warn you once. Choose More info, then Run anyway. <a class="src" href="https://github.com/segno-app/segno-desktop/releases/latest">All downloads and notes</a></p></div>
+<p class="need">For Windows 11 or 10 (22H2), on Intel, AMD or ARM. Installs without administrator rights, or runs from a zip.<br><a class="src" href="index.html#install">You need a Segno server first. Set one up</a></p>
+</div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html" aria-current="page">Windows</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -32,6 +32,8 @@ This is a hobby project.
 - Requirements: `docs/requirements.md` (ids `REQ-…`); server behaviour: `docs/api/behaviour-rules.md` (`BP-…`).
 - Architecture: `docs/architecture.md` (ADRs, features). Install and upgrade: `docs/install.md`.
 - Wire contract: `docs/api/api-v1.md`. Changes per version: `CHANGELOG.md`. Release procedure: `docs/releasing.md`.
+- The homepage: `homepage/`, static pages that Vercel serves. What they say about Segno and its install steps changes with
+  the README and the requirements.
 
 ## Working rules
 

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" class="web">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Segno web player</title>
+<meta name="description" content="The Segno web player comes with your server: open its address in a browser, sign in and press play.">
+<meta name="theme-color" content="#0d1719">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* The address is the headline's other half: it runs across the page, and the player hangs from it. */
+.open{padding-bottom:0}.open .band{padding-bottom:0}.open .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:18px 5vw;align-items:end}.open .top .lead{margin:0}
+.open .browser{margin-top:clamp(30px,4vw,56px)}.open .url span{font-size:clamp(17px,3.4vw,42px)}
+.steps{list-style:none;counter-reset:n;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 44px}
+.steps li{counter-increment:n;display:grid;grid-template-columns:auto 1fr;gap:0 16px;align-items:baseline}.steps li:before{content:counter(n);font:800 46px/1 var(--show)}
+.both .in{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(36px,7vw,110px);align-items:center}
+.both p{color:var(--soft);margin-top:14px;max-width:56ch}.both .win{margin-top:34px}.both h3{margin-top:44px}
+.apps ul{list-style:none;margin:36px 0 0;padding:0}.apps li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 24px;align-items:center;border-top:1px solid var(--line);padding:12px 0;font-size:19px}
+@media(max-width:820px){.open .top{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.both .in{grid-template-columns:minmax(0,1fr)}.both .hand{width:min(100%,280px);order:2;margin:auto}.apps li{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.open .browser{margin-inline:-10px}.open .browser img{aspect-ratio:1/1;object-fit:cover;object-position:0 0}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="web-player.html" aria-current="page">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<div class="top"><h1>Open a tab, press&nbsp;play</h1>
+<div><p class="lead">The web player comes with your server. On a guest’s laptop, or on a computer you’ve just set up, your library is one address away.</p>
+<p class="go"><a class="btn full" href="#get">How to get it</a></p></div></div>
+<div class="browser"><p class="url"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.500 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></svg><span>your-server:7440<b>/player/</b></span></p>
+<img class="" src="clients/web-player.webp" width="1920" height="1140" alt="The web player shows the album Low Tide Radio with its songs, and the queue beside it"></div>
+</div></div></div>
+
+<section class="band raw" style="padding-block:clamp(36px,4vw,56px)"><div class="in"><ol class="steps">
+<li><p>Type your server’s address into any current browser.</p></li><li><p>Sign in with the name and password you use in the apps.</p></li><li><p>Play. The queue from your phone is already there.</p></li>
+</ol></div></section>
+
+<section class="band both deep"><div class="in">
+<img class="hand" src="clients/web-phone.webp" width="780" height="1688" loading="lazy" alt="The web player on a phone: the album Low Tide Radio, with the player and the sections at the bottom">
+<div><h2>A real player, in the page</h2>
+<p>You have your covers, ratings, playlists and DJs, and you can change the queue while it plays. The browser is a device like the others: move the music to it, or use it as a remote.</p>
+<img class="win" src="clients/web-search.webp" width="1920" height="1100" loading="lazy" alt="Search in the web player: albums and songs with the word night">
+<h3>Small screens too</h3><p>In a narrow window the sections move to the bottom, where your thumb is.</p></div>
+</div></section>
+
+<section class="band own apps"><div class="in">
+<h2>For every day, we recommend the apps</h2>
+<ul><li>For albums that run straight through without a gap<a class="src" href="mac.html">Segno for Mac</a></li><li>For media controls in the top bar<a class="src" href="linux.html">Segno for Linux</a></li><li>For a mini player that stays on top<a class="src" href="windows.html">Segno for Windows</a></li><li>For music without a connection, and in the car<a class="src" href="android.html">Segno for Android</a></li></ul>
+</div></section>
+<section class="band get" id="get"><div class="in">
+<h2>Get the web player</h2>
+<!-- The download: change the next line when there is one. -->
+<div><p class="lead">It’s part of the Segno server. Set that up once, and the player is at its address.</p><p class="go"><a class="btn full" href="index.html#install">Set up the server</a></p></div>
+<p class="need">For any current browser. Nothing to install.<br><a class="src" href="https://github.com/segno-app/segno">Segno on GitHub</a></p>
+</div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="web-player.html" aria-current="page">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+</body>
+</html>
