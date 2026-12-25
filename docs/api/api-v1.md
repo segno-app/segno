@@ -150,6 +150,9 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
   If it is there, the two fit. If the list has only higher numbers, the app is too old; if it has only lower ones, the
   server is too old. The app then shows a message that says which of the two needs an update. It blocks nothing: the user
   can go on, and what still works keeps working.
+- `GET /server` stays at its path and answers every request that has a valid token with `apiVersions`, whatever the app's
+  number is. So an app that Segno refuses elsewhere can ask it whether the two still fit, even when the app is much too
+  old. Without a valid token the answer is `401` (§2.1), so an app that cannot sign in cannot find out this way.
 - Clients MUST ignore unknown members and unknown enum values (an unknown event type is ignored, an unknown queue
   `state` is read as `paused`). Servers MUST ignore unknown request members.
 - `GET /server` (§3.6) lists in `features` only what depends on the tools Segno found at start (`transcode`,
