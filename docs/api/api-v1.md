@@ -1409,7 +1409,8 @@ Any other holder loses the lease in the same call and gets `queue.command {actio
   the new lease (`PATCH …/playback` with `Segno-Lease`; `If-Match` is not checked on that write), or `Segno-Command` for
   the takeover. Then the lease moves, the old holder gets `queue.command {action: "stop", reason: "transferred"}`, its
   writes get `lease_lost`, and the sender gets `command.done`. Without a confirmation within `resultTimeoutMs` (6 s)
-  the new lease is dropped, the old holder keeps playing, and the sender gets
+  the new lease is dropped, the old holder keeps playing, the target gets `stop {reason: "transfer_cancelled"}` with that
+  lease (it may have started without managing to confirm; not when it holds a lease by then), and the sender gets
   `command.failed {reason: "no_answer"}`. A newer transfer replaces a pending one (its sender gets
   `command.failed {reason: "superseded"}` at once, its target `stop {reason: "transfer_cancelled"}` unless the new
   transfer goes to it too). `pause`, `load`, `new`, `switch`, a play here, "this device", a routed grant to another
@@ -2225,7 +2226,8 @@ Phone (holder ls_A, playing Q1)       Segno                                  Mac
   |<-- command.done {c_1, by: Mac} ---|                                      |
 
 No answer within resultTimeoutMs (6 s), or any Segno-Command-Error on ls_B: ls_B is dropped, the phone plays on,
-the phone gets command.failed {reason}; a late write with ls_B -> 409 lease_lost.
+the phone gets command.failed {reason}; a late write with ls_B -> 409 lease_lost. Without an answer the Mac also gets
+stop {reason: transfer_cancelled, leaseId: ls_B}.
 "This device" in the output menu (POST /live/transfer to yourself) is 202 {outcome: play_here, lease} at once, and
 the old holder gets stop {reason: transferred}.
 ```

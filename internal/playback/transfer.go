@@ -11,8 +11,9 @@ import (
 // play-here path, at once. To another online device that can play, Segno sends takeover with a new lease and the
 // current place, and the old holder keeps playing until the target confirms (§7.9.7): its first write
 // with the new lease, or Segno-Command for the takeover. Only then does the lease move and the old holder get stop
-// {transferred}. Without a confirmation within ResultWait the new lease is dropped, the old holder keeps its lease
-// and the sender gets command.failed {no_answer}: the music never stops because a target did not start.
+// {transferred}. Without a confirmation within ResultWait the new lease is dropped, the old holder keeps its lease,
+// the target gets stop {transfer_cancelled} and the sender command.failed {no_answer}: the music never stops because
+// a target did not start.
 func (s *Service) Transfer(ctx context.Context, user, device, to, cmdID string) (*CommandResult, error) {
 	return s.once(ctx, user, device, cmdID, "transfer", to, func(ctx context.Context) (*CommandResult, error) {
 		return s.runTransfer(ctx, user, device, to, cmdID)
@@ -128,7 +129,7 @@ func (s *Service) forgetHandoff(h *handoff) {
 }
 
 // handoffResult is the takeover command's result (Segno-Command, its error, or no_answer after ResultWait).
-func (s *Service) handoffResult(user, cmd string, ok bool) {
+func (s *Service) handoffResult(user, cmd string, ok bool, reason string) {
 	s.mu.Lock()
 	var h *handoff
 	for q, x := range s.handoffs {
@@ -144,12 +145,33 @@ func (s *Service) handoffResult(user, cmd string, ok bool) {
 	ctx := context.Background()
 	if !ok {
 		s.info("transfer not confirmed", "queue", h.queue, "to", s.deviceName(ctx, s.St.R, h.to))
+		if reason == "no_answer" {
+			s.stopUnconfirmed(ctx, h)
+		}
 		return // the old holder keeps the lease and plays on
 	}
 	if err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		return s.completeHandoff(ctx, tx, h, now, ev)
 	}); err != nil {
 		s.info("transfer", "queue", h.queue, "err", err)
+	}
+}
+
+// stopUnconfirmed sends stop {transfer_cancelled} to a target that never confirmed h: it may have started without
+// managing to say so (§7.9.7). A target that holds a lease by now is left alone: its confirming write committed just as
+// the time ran out, or a grant went to it since.
+func (s *Service) stopUnconfirmed(ctx context.Context, h *handoff) {
+	if err := s.write(ctx, func(tx *sql.Tx, _ int64, ev *events) error {
+		var holds bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM queues WHERE lease_device = ? AND lease_id IS NOT NULL)",
+			h.to).Scan(&holds); err != nil || holds {
+			return err
+		}
+		ev.revoke(h.queue, h.to, h.lease)
+		s.stop(ctx, ev, h.user, h.to, h.queue, "transfer_cancelled")
+		return nil
+	}); err != nil {
+		s.info("stop to unconfirmed transfer target", "queue", h.queue, "err", err)
 	}
 }
 

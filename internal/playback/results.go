@@ -212,8 +212,8 @@ func (s *Service) finish(key cmdKey, want *pendingCommand, by string, ok bool, r
 	if p.then != nil {
 		defer p.then(ok, reason)
 	}
-	s.handoffResult(key.user, id, ok) // a takeover: move the lease, or keep the old holder
-	defer close(p.done)               // after the event, so a waiter sees it published
+	s.handoffResult(key.user, id, ok, reason) // a takeover: move the lease, or keep the old holder
+	defer close(p.done)                       // after the event, so a waiter sees it published
 	ctx := context.Background()
 	who := s.deviceRef(ctx, s.St.R, target)
 	client := s.deviceClient(ctx, s.St.R, target)

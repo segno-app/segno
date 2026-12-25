@@ -254,9 +254,10 @@ func TestInterleaveConfirmingWrites(t *testing.T) {
 		sent: []string{"pad<-command.done", "phone<-stop:transferred", "live.updated"}})
 }
 
-// Result timeout against the confirmation (api-v1 §7.9.7: 5 s; shortened here). A confirmation in time moves the lease
+// Result timeout against the confirmation (api-v1 §7.9.7: 6 s; shortened here). A confirmation in time moves the lease
 // and no command.failed follows; one that comes after the timeout is lease_lost, the phone never stopped, the sender
-// heard no_answer, and a late Segno-Command from the Mac makes no command.done.
+// heard no_answer, the Mac is stopped (transfer_cancelled, with the takeover's lease), and a late Segno-Command from it
+// makes no command.done.
 func TestInterleaveResultTimeout(t *testing.T) {
 	shortTimeout(t, 300*time.Millisecond)
 	t.Run("confirmed in time", func(t *testing.T) {
@@ -278,7 +279,11 @@ func TestInterleaveResultTimeout(t *testing.T) {
 		if ok, reason, known := e.s.WaitCommand(e.ctx, "u_1", cmd, 2*time.Second); ok || reason != "no_answer" || !known {
 			t.Fatalf("result %v %q %v", ok, reason, known)
 		}
-		e.check("timeout", "202", want{http: "202", holder: "phone", state: "playing", ver: 2, sent: []string{"pad<-command.failed:no_answer"}})
+		if s := find(e.p.peek(), "mac", "queue.command", "stop"); s == nil || s["args"].(map[string]any)["leaseId"] != nl {
+			t.Fatalf("stop to the silent target: %v, want lease %s", s, nl)
+		}
+		e.check("timeout", "202", want{http: "202", holder: "phone", state: "playing", ver: 2,
+			sent: []string{"mac<-stop:transfer_cancelled", "pad<-command.failed:no_answer"}})
 		_, h := e.doWrite("mac", q, nl, PlaybackInput{Kind: "state", State: ptr("playing"), PositionMs: ptr(int64(0)), CommandID: cmd})
 		e.check("the late confirmation", h, want{http: "409 lease_lost", holder: "phone", state: "playing", ver: 2})
 		_, h = e.doWrite("phone", q, lease, hb(5000))
@@ -303,6 +308,33 @@ func TestInterleaveResultTimeout(t *testing.T) {
 		e.check("the second target confirms", h, want{http: "200", holder: "pad", state: "playing", ver: 4,
 			sent: []string{"phone<-command.done", "phone<-stop:transferred", "live.updated"}})
 	})
+}
+
+// The timeout's stop does not reach a target that holds a lease by then (§7.9.7): its confirmation committed just as the
+// time ran out, or it plays with a newer lease. stopUnconfirmed is called where the timer would call it.
+func TestUnconfirmedStopSparesHolder(t *testing.T) {
+	for name, takes := range map[string]func(e *env, q, lease, cmd string){
+		"confirmed at the last moment": func(e *env, q, lease, cmd string) {
+			e.doWrite("mac", q, lease, PlaybackInput{Kind: "state", State: ptr("playing"), PositionMs: ptr(int64(0)), CommandID: cmd})
+		},
+		"a newer lease": func(e *env, _, _, _ string) { e.doTransfer("mac", "mac", "c_here") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			q, _ := e.start()
+			nl, cmd := e.pendingTakeover("pad")
+			h := e.s.peekHandoff(q, "mac", nl)
+			takes(e, q, nl, cmd)
+			e.p.take()
+			e.s.stopUnconfirmed(e.ctx, h)
+			if sent := summary(e.p.take()); len(sent) != 0 {
+				t.Fatalf("sent %v to a target that holds the lease", sent)
+			}
+			if l := e.live().Queue.Lease; l == nil || l.DeviceID != "mac" {
+				t.Fatalf("holder %+v", l)
+			}
+		})
+	}
 }
 
 // A routed start (play) that granted the target a lease and got no answer gives the lease back and leaves the

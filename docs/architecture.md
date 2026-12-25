@@ -221,7 +221,8 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
     answered gives the lease back.
   - **Hand-off** (BP-CONN-02): a transfer sends `takeover` with a new lease; the old holder keeps its lease and plays
     on until the target's first write with the new lease (or its `Segno-Command`). Only then the lease moves and the
-    old holder gets `stop`. Refused or unanswered: the old holder keeps the lease and plays on. A pause, load, new or
+    old holder gets `stop`. Refused or unanswered: the old holder keeps the lease and plays on, and a target
+    that did not answer gets `stop`, in case it plays without having managed to confirm. A pause, load, new or
     switch cancels a waiting hand-off. A pause from a device Segno just stopped is routed like any other.
   - **Segno records plays** (BP-CONN-06) from the holder's writes, and does the other work the apps would otherwise do:
     album resume points, station refill, prune and skip rule, the end-of-queue switch to the station's DJ queue
