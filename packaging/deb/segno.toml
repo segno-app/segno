@@ -1,6 +1,11 @@
 # Segno configuration (/etc/segno/segno.toml). Read once at start: `sudo systemctl restart segno` after a change.
 # Every key is listed with its default. An unknown key is an error, so a typo stops the server instead of being ignored.
 # This file is a dpkg conffile: your edits are kept on upgrade. It is root:segno 0640 (the package sets that).
+#
+# Segno runs as its own user, "segno", not as you or root. That user has to reach every folder named here, through all the
+# folders above it: data_dir belongs to it, it needs write access to the inbox and the library, and read access to the
+# music files. "Permission denied" or "unable to open database file" means it has not. To see why Segno does not start:
+# `sudo journalctl -u segno -n 30`. More in /usr/share/doc/segno/install.md, "When Segno does not start".
 
 # Name the clients and the web page show.
 server_name = "Segno"
@@ -14,7 +19,8 @@ listen = ":7440"
 
 # The only place Segno writes besides a library it manages (REQ-FS-01): segno.db, backups/ (a copy every day,
 # 7 kept; pre-migrate-* and pre-upgrade-* copies are never pruned), artwork/ and cache/ (renditions, transcodes).
-# Required, absolute. The package creates it (owner segno, 0750) on install and upgrade.
+# Required, absolute. The package creates it (owner segno, 0750) on install and upgrade. After changing it here, create
+# the folder yourself: `sudo install -d -o segno -g segno -m 0750 <folder>`.
 data_dir = "/opt/segno"
 
 # Size limit of the Opus transcode cache in data_dir/cache/transcodes (MiB, least recently used goes first).
@@ -31,9 +37,8 @@ gain = true
 # has changed for inbox_settle_seconds. The inbox and the library must be on the same filesystem (albums are
 # moved with a rename). Hardlink albums into the inbox so your originals and their file dates stay (Segno never
 # changes file contents): `(umask 002; cp -rl --no-preserve=mode album /srv/segno/inbox/)`, not `cp -al` (that keeps
-# the originals' folder group and mode, and Segno cannot move the folder). The segno user needs write access to the
-# inbox and library and read access to your files; see /usr/share/doc/segno/install.md. Required: Segno does not
-# start without an inbox (there is no read-only library mode, REQ-FS-01).
+# the originals' folder group and mode, and Segno cannot move the folder); see
+# /usr/share/doc/segno/install.md. Required: Segno does not start without an inbox (there is no read-only library mode, REQ-FS-01).
 inbox = "/srv/segno/inbox"
 inbox_settle_seconds = 60
 
@@ -41,7 +46,8 @@ inbox_settle_seconds = 60
 # resume_window_minutes = 10
 
 # Library root: exactly one, the one Segno manages; it must exist (Segno does not create it, so it
-# never lands on the system disk while the music disk is not mounted). The id is kept when the path moves: never
+# never lands on the system disk while the music disk is not mounted), and the user segno needs write access to it:
+# `sudo install -d -o segno -g segno -m 2775 <folder>` makes such a folder. The id is kept when the path moves: never
 # change it, clients keep it ([a-z0-9_-], 1-32). name is shown to clients.
 [[library]]
 id = "music"

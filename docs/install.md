@@ -130,7 +130,8 @@ sudo apt install ./segno_<version>_<arch>.deb
 
 This creates the system user and group `segno` (home `/opt/segno`), the data dir `/opt/segno` (0750; on an upgrade the
 `data_dir` of your config), enables the service
-but does **not** start it: the config needs editing first.
+but does **not** start it: the config needs editing first. Segno runs as that user `segno`, not as you or root, so every
+folder in the config must be accessible to it.
 
 1. **Library and inbox.** Edit `sudoedit /etc/segno/segno.toml`: `[[library]] path` (default `/srv/segno/music`)
    and `inbox` (default `/srv/segno/inbox`). Both must be on the **same filesystem** (Segno moves albums with a rename),
@@ -210,13 +211,38 @@ but does **not** start it: the config needs editing first.
 
    ```sh
    sudo systemctl start segno
-   journalctl -u segno -f
+   sudo journalctl -u segno -f
    sudo -u segno segno tools      # ffmpeg, ffprobe, magick, rsgain found?
    ```
 
    The web page is at `http://<host>:7440/` (the port from `listen`); sign in with the admin account. The Queues page
    (Library → Queues) is the live remote: it controls the device that plays, and sets what happens at the end of a
    queue. Library → Player (`http://<host>:7440/player/`) plays music in the browser.
+
+   `systemctl start` and `restart` report no error when Segno stops again right away; the log does.
+
+### When Segno does not start
+
+```sh
+systemctl status segno               # "activating (auto-restart)": it failed and will try again
+sudo journalctl -u segno -n 30       # the line with "level":"ERROR" says why
+```
+
+Fix the cause, then run `sudo systemctl restart segno`. Without that, Segno tries again by itself, 5 seconds to a minute
+after each failure.
+
+"Permission denied" and "unable to open database file" mean that the user `segno` has no access to a folder in the config:
+
+| Folder | What `segno` needs | Set it with |
+|---|---|---|
+| `data_dir` | owner, 0750 | `sudo chown -R segno:segno /opt/segno && sudo chmod 0750 /opt/segno` |
+| `inbox`, `[[library]] path` | write | `sudo install -d -o segno -g segno -m 2775 /srv/segno/music /srv/segno/inbox` |
+| the music files | read | see step 1 of [First install](#first-install) |
+| every folder above them | pass through (`x`) | `sudo chmod o+x <folder>` |
+
+`sudo -u segno test -w /srv/segno/music && echo ok` tests the access as that user. A folder under `/home` stays closed to
+the service even when this works, until `ProtectHome=no` is set (step 1); the log then says "no such file or directory". When
+Segno finds the inbox and the library but may not write there, it starts and imports nothing; the inbox page says why.
 
 ### Music on its own disk
 
@@ -265,12 +291,12 @@ prints a warning and does not stop the upgrade).
 After unpacking, a running server is restarted; a stopped one stays stopped. If the new version has schema
 migrations, Segno copies the database to `backups/pre-migrate-<from>-to-<to>-<UTC>.db` before running them. The
 server logs one `migrated` line per step (`from`, `to`, the file, that copy) and then `schema` with the
-version it runs on (`journalctl -u segno | grep -E '"msg":"(migrated|schema)"'`). Your
+version it runs on (`sudo journalctl -u segno | grep -E '"msg":"(migrated|schema)"'`). Your
 `segno.toml` is kept; when the package's skeleton changed too, dpkg asks: keep yours (the new one is then
 `/etc/segno/segno.toml.dpkg-dist`).
 
 Segno starts from the baseline schema 42 and refuses an older database untouched ("database schema N is older than
-this binary's baseline 42 and cannot be upgraded"; `journalctl -u segno`). With the `sqlite3` package,
+this binary's baseline 42 and cannot be upgraded"; `sudo journalctl -u segno`). With the `sqlite3` package,
 `sudo -u segno sqlite3 /opt/segno/segno.db 'PRAGMA user_version'` shows where a database is.
 
 The default paths are `/opt/segno`, `/srv/segno/inbox` and `/srv/segno/music`. A kept `segno.toml` with
@@ -285,7 +311,7 @@ Install the old package; most versions have no schema change and simply run on t
 
 ```sh
 sudo apt install --allow-downgrades ./segno_<older-version>_<arch>.deb   # also copies the current database to pre-upgrade-<installed-version>-<UTC>.db
-journalctl -u segno -n 20
+sudo journalctl -u segno -n 20
 ```
 
 Only if the old binary refuses the database ("database schema N, this binary knows M: install a newer segno or

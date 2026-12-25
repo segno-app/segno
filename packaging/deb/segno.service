@@ -8,9 +8,9 @@ After=network-online.target local-fs.target remote-fs.target
 # do not start without it). Paths that are not mount points just need their file system. With other paths, name yours in
 # a drop-in ([Unit] RequiresMountsFor=<inbox> <library>); it adds to this list.
 RequiresMountsFor=/opt/segno /srv/segno/inbox /srv/segno/music
-# A config that is not edited yet fails at start: give up after 5 tries instead of looping.
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# No start limit: once reached, it also refuses a manual `systemctl restart segno`, even when the cause is fixed.
+# RestartSteps= below slows the retries down instead.
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -22,8 +22,11 @@ Environment=SEGNO_CONFIG=/etc/segno/segno.toml
 # SEGNO_ADMIN_PASSWORD_FILE; remove after the first start), the tracker API key (SEGNO_TRACKER_API_KEY), SEGNO_LOG_LEVEL.
 EnvironmentFile=-/etc/segno/env
 ExecStart=/usr/bin/segno serve
+# Failures in a row are tried again ever more slowly, from 5 seconds up to a minute apart.
 Restart=on-failure
 RestartSec=5
+RestartSteps=5
+RestartMaxDelaySec=60
 # data_dir (default /opt/segno) is created by the package (owner segno, 0750); a different one must exist.
 # Files Segno writes (database, backups, artwork, new folders) are not writable by group segno.
 UMask=0027

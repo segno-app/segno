@@ -112,7 +112,7 @@ again); a failed lookup keeps the spelling rule until the next start. Album cred
 
 `SEGNO_LOG_LEVEL=debug` in `/etc/segno/env` (then restart) logs every artwork lookup ("artwork ask": provider,
 kind, id) and every web request Segno makes itself ("web request": method, host, path, query, status, bytes, ms;
-never the key; a signed image address shows its parameter names only, `e=…&h=…&u=…`). `journalctl -u segno -f | grep -E 'web request|artwork ask'`.
+never the key; a signed image address shows its parameter names only, `e=…&h=…&u=…`). `sudo journalctl -u segno -f | grep -E 'web request|artwork ask'`.
 
 ## What a provider gets
 

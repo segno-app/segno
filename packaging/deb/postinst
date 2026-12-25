@@ -30,7 +30,7 @@ if [ "$1" = configure ]; then
 			systemctl enable segno.service >/dev/null 2>&1 || true # fresh install only: a disabled service stays disabled
 		else
 			# Upgrade: restart a running server (one that is stopped stays stopped).
-			systemctl try-restart segno.service || echo "segno: restart failed, see: journalctl -u segno" >&2
+			systemctl try-restart segno.service || echo "segno: restart failed, see: sudo journalctl -u segno -n 30" >&2
 		fi
 	fi
 	if [ -z "$2" ]; then
@@ -39,9 +39,10 @@ if [ "$1" = configure ]; then
 		cat <<MSG
 
 segno is installed but not started: edit the config first.
-  1. sudoedit /etc/segno/segno.toml       (library path, inbox; both on one filesystem, writable by group segno)
+  1. sudoedit /etc/segno/segno.toml       (library path, inbox; both on one filesystem, writable by the user segno)
   2. sudo systemctl start segno
   3. open http://$(hostname):${port:-7440}/ and create the admin (whoever opens it first sets the admin)
+If the page does not open: sudo journalctl -u segno -n 30
 More: /usr/share/doc/segno/install.md
 
 MSG
