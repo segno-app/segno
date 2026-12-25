@@ -4,8 +4,9 @@ Static pages without a build step: the homepage `index.html`, a page for each ap
 `windows.html`, `web-player.html`), and `server.html` about managing Segno in the browser. To look at it locally, run
 `python3 -m http.server` here.
 
-Vercel serves this folder as it is (the project's root directory is `homepage`). A push to `main` updates the site when it
-changes something here; `vercel.json` skips the others, except when it cannot find the last deployed commit any more.
+Vercel serves this folder as it is, at <https://segno-app.vercel.app> (the project's root directory is `homepage`). A push to
+`main` updates the site when it changes something here; `vercel.json` skips the others, except when it cannot find the
+last deployed commit any more.
 
 - `shots/<album>-<device that plays>-<device shown>.webp` and `clients/<app>-<view>.webp` are screenshots of the real apps,
   playing invented albums from a test server. The five albums at the top and their covers are drawn for this page
