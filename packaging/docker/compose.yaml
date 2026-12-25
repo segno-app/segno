@@ -12,7 +12,11 @@ services:
       - ./data:/data
       # One mount for library and inbox: Segno moves albums from one to the other.
       - ./music:/music
+      # Your own config: copy it out of the container first (docs/install.md, "Settings"), then remove the #.
+      #- ./segno.toml:/etc/segno/segno.toml:ro
     environment:
       TZ: Etc/UTC # your time zone, for the daily backup at 04:00
+      #SEGNO_LOG_LEVEL: debug # info without it
+      #SEGNO_TRACKER_API_KEY: your-key # for [tracker] in segno.toml
     restart: unless-stopped
     stop_grace_period: 30s

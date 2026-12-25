@@ -60,23 +60,43 @@ When an album's tags are wrong, you can [describe it in a file](#album-details-i
 
 ### Docker Compose
 
-[compose.yaml](../packaging/docker/compose.yaml) does the same: put it next to the two folders, enter your user and time
-zone, and run `docker compose up -d`.
+[compose.yaml](../packaging/docker/compose.yaml) does the same as the `docker run` command. Create the folders as above
+and get the file into the folder that holds them:
+
+```sh
+curl -fO https://raw.githubusercontent.com/segno-app/segno/main/packaging/docker/compose.yaml
+```
+
+Enter your user and time zone in it, then start Segno with `docker compose up -d`.
 
 ### Settings
 
-The defaults suit most installs. To change them, copy the config out, edit it and mount it by adding
-`-v "$PWD/segno.toml:/etc/segno/segno.toml:ro"`:
+The defaults suit most installs. To change them, copy the config out of the running container and edit the copy, in which
+every key is explained:
 
 ```sh
 docker cp segno:/etc/segno/segno.toml .
 ```
 
-Every key is explained in the file. Leave `data_dir`, `inbox` and the library's `path` as they are and change the mounts
-instead. The file `/etc/segno/env` that it mentions belongs to the Debian package; with Docker these are environment
-variables (`-e`): `SEGNO_TRACKER_API_KEY`, `SEGNO_LOG_LEVEL`, and for scripted installs `SEGNO_ADMIN_USER` with
-`SEGNO_ADMIN_PASSWORD_FILE` (a mounted file) or `SEGNO_ADMIN_PASSWORD`, which are read only while no user exists.
+Leave `data_dir`, `inbox` and the library's `path` as they are and change the mounts instead. The file `/etc/segno/env`
+that the config mentions belongs to the Debian package; with Docker its values are environment variables:
+
+| Variable | What |
+|---|---|
+| `SEGNO_LOG_LEVEL` | `debug`, `info` (the default), `warn` or `error` |
+| `SEGNO_TRACKER_API_KEY` | the key for `[tracker]` in the config |
+| `SEGNO_ADMIN_USER` with `SEGNO_ADMIN_PASSWORD_FILE` (a mounted file) or `SEGNO_ADMIN_PASSWORD` | the first admin, for scripted installs; read only while no user exists |
+
 `docker inspect` shows the values of variables, so prefer the file for the password.
+
+- **With Compose,** remove the `#` before the lines you need in `compose.yaml`: the mount of `segno.toml`, and
+  variables under `environment`, where you can add the others from the table. Then run `docker compose up -d`.
+- **With `docker run`,** remove the container (`docker stop segno && docker rm segno`) and run the command again with
+  `-v "$PWD/segno.toml:/etc/segno/segno.toml:ro"` and `-e NAME=value` for each variable.
+
+Copy the config out before you add its mount: Docker makes a folder in place of a missing file, and the container then does
+not start. Segno reads the config once at its start, so after a later edit run `docker compose restart` or
+`docker restart segno`. A changed variable or mount needs `docker compose up -d`, or a new container.
 
 ### Commands
 
