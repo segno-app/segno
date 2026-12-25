@@ -183,3 +183,4 @@ One live queue per user; Segno decides where playback happens (REQ-CONN-01…07)
 | BP-OPS-02 | JSON over 1 KB is compressed with `gzip` only (no `br`). | §2.9 |
 | BP-OPS-03 | The server id is a UUID created once per installation and stored **in the database**, so a database restore keeps it (REQ-OPS-02). | §3.6 |
 | BP-OPS-04 | All settings are in the config file (REQ-OPS-01); there is no settings API. | §3.5 |
+| BP-OPS-05 | **Contract versions for every app.** `GET /health` (no token) and `GET /server` carry the same `apiVersions`, so an app that is refused, also at sign-in, can tell whether it fits the server. | §2.6, §3.6, §14 |

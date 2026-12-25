@@ -150,9 +150,11 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
   If it is there, the two fit. If the list has only higher numbers, the app is too old; if it has only lower ones, the
   server is too old. The app then shows a message that says which of the two needs an update. It blocks nothing: the user
   can go on, and what still works keeps working.
-- `GET /server` stays at its path and answers every request that has a valid token with `apiVersions`, whatever the app's
-  number is. So an app that Segno refuses elsewhere can ask it whether the two still fit, even when the app is much too
-  old. Without a valid token the answer is `401` (§2.1), so an app that cannot sign in cannot find out this way.
+- `GET /health` (§3.6) carries the same `apiVersions` without a token. Both requests stay at their paths and keep answering
+  with the list, `GET /health` to everyone and `GET /server` to every request that has a valid token, whatever the app's
+  number is. So an app that Segno refuses, also at sign-in, can ask whether the two still fit, even when the app is much
+  too old. Some servers that speak version 1 send no `apiVersions` in `GET /health`. The app then knows nothing about the
+  versions from it, shows no message about them, and treats a failed sign-in like any other.
 - Clients MUST ignore unknown members and unknown enum values (an unknown event type is ignored, an unknown queue
   `state` is read as `paused`). Servers MUST ignore unknown request members.
 - `GET /server` (§3.6) lists in `features` only what depends on the tools Segno found at start (`transcode`,
@@ -306,11 +308,12 @@ installs. Until the admin exists, `POST /auth/login` answers `401`.
 `GET /api/v1/health` (no auth, `Cache-Control: no-store`, never blocked by a scan):
 
 ```json
-{ "status": "ok", "serverTime": "2026-11-08T10:15:30.123Z" }
+{ "status": "ok", "serverTime": "2026-11-08T10:15:30.123Z", "apiVersions": [1] }
 ```
 
-`status`: `ok` | `starting` | `shuttingDown`. Always `200` so the time is readable. It reveals no identity (see §14). One
-success is enough for "reachable"; with an open push connection (§11) the client needs no health polling.
+`status`: `ok` | `starting` | `shuttingDown`. Always `200` so the time is readable. `apiVersions`: the contract versions
+the server speaks (§2.6). The answer reveals no identity (see §14). One success is enough for "reachable"; with an open
+push connection (§11) the client needs no health polling.
 
 `GET /api/v1/server` (auth):
 
@@ -2296,9 +2299,11 @@ Contract (observable by clients):
 - **Isolation**: queues, leases, resume points, plays, ratings and events are scoped to the token's user. Only
   `library.changed` goes to everyone; it says which kinds of things changed, never which.
   Admin paths require `isAdmin`.
-- **Unauthenticated surface**: only `GET /health` (status and time, no id, no version, no name), `POST /auth/login`, the
-  web page's login form, and, while no user exists, its first-run form. The web pages and the web player use `HttpOnly`
-  cookies, `SameSite=Strict` for the pages and `SameSite=Lax` for the player, and Segno rejects requests that change something from another origin.
+- **Unauthenticated surface**: only `GET /health` (status, time and the contract versions; no id, no software version, no
+  name), `POST /auth/login`, the web page's login form, the static files of the web pages and the web player (no user
+  data), and, while no user exists, its first-run form. The web pages and the web player use `HttpOnly` cookies,
+  `SameSite=Strict` for the pages and `SameSite=Lax` for the player, and Segno rejects requests that change something
+  from another origin.
 - **File paths** are never returned to non-admins.
 - **Limits**: request body ≤ 2 MiB; `413` beyond.
 - **CORS**: off. The web player is served by Segno itself.

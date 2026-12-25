@@ -25,7 +25,8 @@ plays: no queue is shared, nothing appears in Recently Played or Continue Listen
   reference at that version's tag. Ignore members and enum values you don't know (§2.6).
 - **Check the version number.** Your client is built for one number of the contract; the current one is 1. If
   `apiVersions` in `GET /server` has only higher numbers, the client is too old; if it has only lower ones, the server
-  is. Show a message and carry on (§2.6).
+  is. Show a message and carry on (§2.6). `GET /health` has the same list without a token: look there when a sign-in fails.
+  If the list is there and your number is not in it, show the message; if there is no list, show none.
 - **Subsonic clients don't work with Segno,** and a Subsonic library is no starting point.
 - **No CORS.** A web page from another address cannot call the API. Segno's own web player is in
   [`internal/web/player`](../internal/web/player): plain JavaScript that reaches level 3, and a good example to read.

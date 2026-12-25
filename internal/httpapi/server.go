@@ -29,6 +29,9 @@ const (
 	StatusShuttingDown = "shuttingDown"
 )
 
+// apiVersions are the contract versions this server speaks (contract §2.6), in GET /health and GET /server.
+var apiVersions = []int{1}
+
 // Server is the HTTP surface; its services are shared with the web pages (internal/web).
 type Server struct {
 	*app.Services
@@ -159,9 +162,10 @@ func (s *Server) common(next http.Handler) http.Handler {
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, r, http.StatusOK, struct {
-		Status     string `json:"status"`
-		ServerTime string `json:"serverTime"`
-	}{s.status.Load().(string), FormatTime(s.Now())})
+		Status      string `json:"status"`
+		ServerTime  string `json:"serverTime"`
+		APIVersions []int  `json:"apiVersions"`
+	}{s.status.Load().(string), FormatTime(s.Now()), apiVersions})
 }
 
 // FormatTime is the contract's timestamp format: RFC 3339, UTC, milliseconds (§2.10).
@@ -177,7 +181,7 @@ func (s *Server) server(w http.ResponseWriter, r *http.Request, p *principal) {
 		"id":          s.ServerID,
 		"name":        s.Config.ServerName,
 		"software":    obj{"name": "segno", "version": s.Version},
-		"apiVersions": []int{1},
+		"apiVersions": apiVersions,
 		"features":    s.features(),
 		"push":        obj{"heartbeatMs": push.HeartbeatMs},
 		"connect":     obj{"resultTimeoutMs": playback.ResultWait.Milliseconds()},

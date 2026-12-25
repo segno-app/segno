@@ -7,6 +7,9 @@
   },
   "body": {
     "status": "starting",
-    "serverTime": "2026-11-08T10:15:30.123Z"
+    "serverTime": "2026-11-08T10:15:30.123Z",
+    "apiVersions": [
+      1
+    ]
   }
 }
