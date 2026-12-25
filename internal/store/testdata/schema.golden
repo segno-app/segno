@@ -65,7 +65,7 @@ table albums ON albums: CREATE TABLE albums(id TEXT PRIMARY KEY,library_id TEXT 
 table artists ON artists: CREATE TABLE artists(id TEXT PRIMARY KEY,name TEXT NOT NULL,sort_name TEXT NOT NULL,sort_key BLOB NOT NULL,letter TEXT NOT NULL,key TEXT NOT NULL,mbid TEXT NOT NULL DEFAULT '',ext_id TEXT NOT NULL DEFAULT '',album_count INTEGER NOT NULL DEFAULT 0,song_count INTEGER NOT NULL DEFAULT 0,genres TEXT NOT NULL DEFAULT '[]',sig TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,upload_cover_id TEXT,art_cover_id TEXT,art_state TEXT,art_source TEXT NOT NULL DEFAULT '',canonical_name TEXT NOT NULL DEFAULT '',canonical_for TEXT NOT NULL DEFAULT '')STRICT
 table autodj_dislikes ON autodj_dislikes: CREATE TABLE autodj_dislikes(user_id TEXT NOT NULL,station TEXT NOT NULL,album_id TEXT NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,station,album_id))STRICT
 table autodj_served ON autodj_served: CREATE TABLE autodj_served(user_id TEXT NOT NULL,station TEXT NOT NULL,album_id TEXT NOT NULL,served_at INTEGER NOT NULL,skipped_at INTEGER)STRICT
-table covers ON covers: CREATE TABLE covers(id TEXT PRIMARY KEY,ext TEXT NOT NULL,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,score REAL,eff REAL,jpeg_q INTEGER,halftone REAL,score_for TEXT)STRICT
+table covers ON covers: CREATE TABLE covers(id TEXT PRIMARY KEY,ext TEXT NOT NULL,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,score REAL,eff REAL,jpeg_q INTEGER,halftone REAL,score_for TEXT,window_colors TEXT,window_colors_for TEXT)STRICT
 table devices ON devices: CREATE TABLE devices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,platform TEXT NOT NULL DEFAULT '',app TEXT NOT NULL DEFAULT '',app_version TEXT NOT NULL DEFAULT '',token_hash BLOB UNIQUE,created_at INTEGER NOT NULL,last_seen_at INTEGER NOT NULL,label TEXT NOT NULL DEFAULT '',name_reported INTEGER NOT NULL DEFAULT 0,install_id TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',other_install_id TEXT NOT NULL DEFAULT '',other_install_at INTEGER,kind_reported TEXT NOT NULL DEFAULT '',can_play INTEGER NOT NULL DEFAULT 0,app_name TEXT NOT NULL DEFAULT '',signed_out_at INTEGER)STRICT
 table expected_changes ON expected_changes: CREATE TABLE expected_changes(library_id TEXT NOT NULL,dir TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(library_id,dir))STRICT
 table idempotency ON idempotency: CREATE TABLE idempotency(user_id TEXT NOT NULL,key TEXT NOT NULL,body_hash TEXT NOT NULL,status INTEGER NOT NULL,response BLOB NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,key))STRICT
@@ -83,7 +83,7 @@ table scans ON scans: CREATE TABLE scans(id INTEGER PRIMARY KEY,library_id TEXT,
 table song_artists ON song_artists: CREATE TABLE song_artists(song_id TEXT NOT NULL,artist_id TEXT NOT NULL,role INTEGER NOT NULL,pos INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(song_id,role,pos))STRICT
 table songs ON songs: CREATE TABLE songs(id TEXT PRIMARY KEY,album_id TEXT NOT NULL,library_id TEXT NOT NULL,path TEXT NOT NULL,path_noext TEXT NOT NULL,title TEXT NOT NULL,sort_key BLOB NOT NULL,title_key TEXT NOT NULL,disc INTEGER NOT NULL,track INTEGER,duration_ms INTEGER NOT NULL,mb_track_id TEXT NOT NULL DEFAULT '',content_hash TEXT NOT NULL,size_bytes INTEGER NOT NULL,mtime INTEGER NOT NULL,year INTEGER,doc TEXT NOT NULL,rg TEXT,rg_for TEXT,wf BLOB,wf_for TEXT,wf_want INTEGER NOT NULL DEFAULT 0,sig TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,hidden_at INTEGER)STRICT
 table units ON units: CREATE TABLE units(library_id TEXT NOT NULL,dir TEXT NOT NULL,fingerprint TEXT NOT NULL,PRIMARY KEY(library_id,dir))STRICT
-table uploaded_covers ON uploaded_covers: CREATE TABLE uploaded_covers(id TEXT PRIMARY KEY,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,data BLOB NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,generated INTEGER NOT NULL DEFAULT 0)STRICT
+table uploaded_covers ON uploaded_covers: CREATE TABLE uploaded_covers(id TEXT PRIMARY KEY,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,data BLOB NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,generated INTEGER NOT NULL DEFAULT 0,window_colors TEXT,window_colors_for TEXT)STRICT
 table user_albums ON user_albums: CREATE TABLE user_albums(user_id TEXT NOT NULL,album_id TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 0,starred_at INTEGER,play_count INTEGER NOT NULL DEFAULT 0,last_played_at INTEGER,last_listened_at INTEGER,last_started_at INTEGER,ud_seq INTEGER NOT NULL,PRIMARY KEY(user_id,album_id))STRICT,WITHOUT ROWID
 table user_artists ON user_artists: CREATE TABLE user_artists(user_id TEXT NOT NULL,artist_id TEXT NOT NULL,rating INTEGER NOT NULL DEFAULT 0,starred_at INTEGER,play_count INTEGER NOT NULL DEFAULT 0,last_played_at INTEGER,last_started_at INTEGER,ud_seq INTEGER NOT NULL,PRIMARY KEY(user_id,artist_id))STRICT,WITHOUT ROWID
 table user_settings ON user_settings: CREATE TABLE user_settings(user_id TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(user_id,key))STRICT
@@ -167,6 +167,8 @@ column covers.9 eff REAL notnull=0 default=NULL pk=0 hidden=0
 column covers.10 jpeg_q INTEGER notnull=0 default=NULL pk=0 hidden=0
 column covers.11 halftone REAL notnull=0 default=NULL pk=0 hidden=0
 column covers.12 score_for TEXT notnull=0 default=NULL pk=0 hidden=0
+column covers.13 window_colors TEXT notnull=0 default=NULL pk=0 hidden=0
+column covers.14 window_colors_for TEXT notnull=0 default=NULL pk=0 hidden=0
 column devices.0 id TEXT notnull=1 default=NULL pk=1 hidden=0
 column devices.1 user_id TEXT notnull=1 default=NULL pk=0 hidden=0
 column devices.2 name TEXT notnull=1 default=NULL pk=0 hidden=0
@@ -337,6 +339,8 @@ column uploaded_covers.5 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
 column uploaded_covers.6 accent TEXT notnull=0 default=NULL pk=0 hidden=0
 column uploaded_covers.7 accent_for TEXT notnull=0 default=NULL pk=0 hidden=0
 column uploaded_covers.8 generated INTEGER notnull=1 default=0 pk=0 hidden=0
+column uploaded_covers.9 window_colors TEXT notnull=0 default=NULL pk=0 hidden=0
+column uploaded_covers.10 window_colors_for TEXT notnull=0 default=NULL pk=0 hidden=0
 column user_albums.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
 column user_albums.1 album_id TEXT notnull=1 default=NULL pk=2 hidden=0
 column user_albums.2 rating INTEGER notnull=1 default=0 pk=0 hidden=0

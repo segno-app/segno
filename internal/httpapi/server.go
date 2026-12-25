@@ -92,7 +92,8 @@ func (s *Server) Handler() http.Handler {
 	if s.Derived != nil {
 		a("POST /api/v1/batch/waveforms", s.batchWaveforms)
 		if s.Derived.Covers != nil {
-			a("GET /api/v1/covers/{id}/accent", s.coverAccent)
+			a("GET /api/v1/covers/{id}/accent", s.coverColors(func(c media.CoverColors) string { return c.Accent }))
+			a("GET /api/v1/covers/{id}/window-colors", s.coverColors(func(c media.CoverColors) string { return c.Window }))
 		}
 	}
 
@@ -178,16 +179,17 @@ func (s *Server) server(w http.ResponseWriter, r *http.Request, p *principal) {
 	// Only what a client reads (contract §3.6); features lists what depends on the tools found at start.
 	type obj = map[string]any
 	s.writeJSON(w, r, http.StatusOK, obj{
-		"id":          s.ServerID,
-		"name":        s.Config.ServerName,
-		"software":    obj{"name": "segno", "version": s.Version},
-		"apiVersions": apiVersions,
-		"features":    s.features(),
-		"push":        obj{"heartbeatMs": push.HeartbeatMs},
-		"connect":     obj{"resultTimeoutMs": playback.ResultWait.Milliseconds()},
-		"transcode":   s.transcodeInfo(),
-		"covers":      s.coverInfo(),
-		"accents":     s.accentInfo(),
+		"id":           s.ServerID,
+		"name":         s.Config.ServerName,
+		"software":     obj{"name": "segno", "version": s.Version},
+		"apiVersions":  apiVersions,
+		"features":     s.features(),
+		"push":         obj{"heartbeatMs": push.HeartbeatMs},
+		"connect":      obj{"resultTimeoutMs": playback.ResultWait.Milliseconds()},
+		"transcode":    s.transcodeInfo(),
+		"covers":       s.coverInfo(),
+		"accents":      s.colorInfo(media.FallbackAccent()),
+		"windowColors": s.colorInfo(media.FallbackWindowColors()),
 		"limits": obj{"pageSize": catalog.PageSize, "playsPerUpload": playback.MaxPlaysPerUpload,
 			"waveformBatch": WaveformBatch},
 	})
@@ -202,14 +204,14 @@ func (s *Server) coverInfo() map[string]any {
 }
 
 // features lists what runs only when its tool works (contract §3.6): transcode needs a working Opus encoder, accents
-// need ImageMagick. Everything else is always there and not listed.
+// and windowColors need ImageMagick. Everything else is always there and not listed.
 func (s *Server) features() map[string]any {
 	f := map[string]any{}
 	if s.Trans != nil {
 		f["transcode"] = 1
 	}
 	if s.Derived != nil && s.Derived.Covers != nil {
-		f["accents"] = 1
+		f["accents"], f["windowColors"] = 1, 1
 	}
 	return f
 }
@@ -221,11 +223,11 @@ func (s *Server) transcodeInfo() map[string]any {
 	return map[string]any{"formats": []string{"opus"}}
 }
 
-// accentInfo is GET /server accents; null when the feature is off (no ImageMagick).
-func (s *Server) accentInfo() any {
+// colorInfo is GET /server accents and windowColors: the object for what has no cover (no coverId; BP-ACC-02, BP-ACC-04);
+// null when the feature is off (no ImageMagick).
+func (s *Server) colorInfo(fallback any) any {
 	if s.Derived == nil || s.Derived.Covers == nil {
 		return nil
 	}
-	// fallback: the brand colour's Accent object (no coverId) for objects without a cover (BP-ACC-02)
-	return map[string]any{"fallback": media.FallbackAccent()}
+	return map[string]any{"fallback": fallback}
 }

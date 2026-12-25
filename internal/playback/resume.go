@@ -29,12 +29,13 @@ type ResumePoint struct {
 
 // ResumeTarget is the Continue Listening summary of the album.
 type ResumeTarget struct {
-	Name       string          `json:"name"`
-	ArtistName string          `json:"artistName"`
-	Cover      *catalog.Cover  `json:"cover"`
-	Accent     json.RawMessage `json:"accent"`
-	SongCount  int             `json:"songCount"`
-	UserRating int             `json:"userRating"` // the album's rating for the card's badge
+	Name         string          `json:"name"`
+	ArtistName   string          `json:"artistName"`
+	Cover        *catalog.Cover  `json:"cover"`
+	Accent       json.RawMessage `json:"accent"`
+	WindowColors json.RawMessage `json:"windowColors"`
+	SongCount    int             `json:"songCount"`
+	UserRating   int             `json:"userRating"` // the album's rating for the card's badge
 }
 
 // bare is the point without its target: the data of resume.updated and of the feed's resume items (BP-CONN-28), so
@@ -68,8 +69,8 @@ func (s *Service) albumOrder(ctx context.Context, user, album string, withSongs 
 
 // albumTarget is an album's Continue Listening summary.
 func albumTarget(a *catalog.Album) *ResumeTarget {
-	return &ResumeTarget{Name: a.Name, ArtistName: a.ArtistName, Cover: a.Cover, Accent: a.Accent, SongCount: a.SongCount,
-		UserRating: a.UserRating}
+	return &ResumeTarget{Name: a.Name, ArtistName: a.ArtistName, Cover: a.Cover, Accent: a.Accent, WindowColors: a.WindowColors,
+		SongCount: a.SongCount, UserRating: a.UserRating}
 }
 
 const resumeCols = "r.kind, r.target_id, r.song_id, r.idx, r.position_ms, r.updated_at, r.updated_by, " +

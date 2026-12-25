@@ -15,16 +15,17 @@ import (
 	"segno/internal/store"
 )
 
-// Derived work (ADR-02, BP-WAV-01, REQ-ACC-01): one waveform worker and one accent worker, like the gain
+// Derived work (ADR-02, BP-WAV-01, REQ-ACC-01): one waveform worker and one cover colour worker, like the gain
 // workers. Waveforms: songs a client asked for first, each committed alone; then every album, newest first, one
 // commit per album (the managed library has no "first import" to start after).
-// Accents: every cover without an accent for this algorithm and renderer version, newest album first. Results move
+// Cover colours (accent and window colours): every cover that lacks one of them for its algorithm and renderer version,
+// newest album first. Results move
 // changed_seq (the feed carries them) but not the generation.
 type Derived struct {
 	St      *store.Store
 	FFmpeg  string
 	FFprobe string
-	Covers  *Renderer // nil: no accents (no ImageMagick)
+	Covers  *Renderer // nil: no cover colours (no ImageMagick)
 	Root    string    // the library root (one, Segno's own)
 	Log     *slog.Logger
 	OnReady func(kind string, ids []string, ok bool) // after a requested waveform was attempted (media.ready)
@@ -44,7 +45,7 @@ func (d *Derived) Wake() { d.wk.Wake() }
 func (d *Derived) Run(ctx context.Context) {
 	go loop(ctx, &d.wk, "waveform", d.Log, workerIdle, workerBackoff, d.WaveformOnce)
 	if d.Covers != nil {
-		go loop(ctx, &d.wk, "accent", d.Log, workerIdle, workerBackoff, d.AccentOnce)
+		go loop(ctx, &d.wk, "cover colours", d.Log, workerIdle, workerBackoff, d.CoverColorsOnce)
 	}
 }
 
@@ -173,6 +174,11 @@ func (d *Derived) AccentFor() string {
 	return strconv.Itoa(AccentVersion) + "/" + d.Covers.Version + "/" + decodeArgsVersion
 }
 
+// WindowColorsFor is window_colors_for for this algorithm, renderer and decode arguments.
+func (d *Derived) WindowColorsFor() string {
+	return strconv.Itoa(WindowColorsVersion) + "/" + d.Covers.Version + "/" + windowDecodeArgsVersion
+}
+
 // requestWaiting reports whether a client asked for a waveform that is not computed yet.
 func (d *Derived) requestWaiting(ctx context.Context) bool {
 	var one int
@@ -206,20 +212,22 @@ func AccentJSON(coverID string, a Accent) string {
 // (GET /server accents.fallback, BP-ACC-02).
 func FallbackAccent() AccentObject { return NewAccentObject("", brandFallback) }
 
-// AccentOnce computes the accent of one cover (album covers newest album first, then uploaded playlist covers).
-func (d *Derived) AccentOnce(ctx context.Context) (bool, error) {
-	ver := d.AccentFor()
-	var id, mime, ext string
-	uploaded := false
-	err := d.St.R.QueryRowContext(ctx, "SELECT id, mime, ext FROM (SELECT c.id, c.mime, c.ext, a.created_at AS t FROM covers c "+
-		"JOIN albums a ON "+library.AlbumCover+" = c.id WHERE a.removed_at IS NULL AND (c.accent_for IS NULL OR c.accent_for != ?1) "+
-		"UNION ALL SELECT c.id, c.mime, c.ext, 0 FROM covers c JOIN artists ar ON "+library.ArtistCover+" = c.id "+
-		"WHERE ar.removed_at IS NULL AND (c.accent_for IS NULL OR c.accent_for != ?1)) ORDER BY t DESC, id LIMIT 1", // newest album first
-		ver).Scan(&id, &mime, &ext)
+// CoverColorsOnce computes the missing or outdated colours of one cover (album covers newest album first, then uploaded
+// playlist covers).
+func (d *Derived) CoverColorsOnce(ctx context.Context) (bool, error) {
+	const pending = "(c.accent_for IS NOT ?1 OR c.window_colors_for IS NOT ?2)"
+	accentFor, windowFor := d.AccentFor(), d.WindowColorsFor()
+	var id string
+	table := "covers"
+	err := d.St.R.QueryRowContext(ctx, "SELECT id FROM (SELECT c.id, a.created_at AS t FROM covers c "+
+		"JOIN albums a ON "+library.AlbumCover+" = c.id WHERE a.removed_at IS NULL AND "+pending+
+		" UNION ALL SELECT c.id, 0 FROM covers c JOIN artists ar ON "+library.ArtistCover+" = c.id "+
+		"WHERE ar.removed_at IS NULL AND "+pending+") ORDER BY t DESC, id LIMIT 1", // newest album first
+		accentFor, windowFor).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		uploaded = true
-		err = d.St.R.QueryRowContext(ctx, "SELECT id, mime FROM uploaded_covers WHERE accent_for IS NULL OR accent_for != ? "+
-			"ORDER BY created_at DESC, id LIMIT 1", ver).Scan(&id, &mime)
+		table = "uploaded_covers"
+		err = d.St.R.QueryRowContext(ctx, "SELECT c.id FROM uploaded_covers c WHERE "+pending+
+			" ORDER BY c.created_at DESC, c.id LIMIT 1", accentFor, windowFor).Scan(&id)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
@@ -227,73 +235,126 @@ func (d *Derived) AccentOnce(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, err = d.ComputeCoverAccent(ctx, id, mime, ext, uploaded)
+	_, err = d.computeColors(ctx, table, id)
 	return true, err // a cover that cannot be decoded is stored as failed and is not an error here
 }
 
-// ComputeCoverAccent computes and stores one cover's accent and returns its JSON ("" when the image cannot be
-// decoded; that failure is stored and logged, not returned). The error is a database or context error.
-func (d *Derived) ComputeCoverAccent(ctx context.Context, id, mime, ext string, uploaded bool) (string, error) {
-	table := "covers"
-	if uploaded {
-		table = "uploaded_covers"
-	}
-	var data []byte
-	var err error
-	if uploaded { // a database error is returned, never stored as an undecodable image
-		if err := d.St.R.QueryRowContext(ctx, "SELECT data FROM uploaded_covers WHERE id = ?", id).Scan(&data); err != nil {
-			return "", err
-		}
-	} else {
-		data, err = os.ReadFile(library.CoverPath(d.Covers.DataDir, id, ext))
-	}
-	var js any // NULL: failed, not retried until the renderer changes
-	result := ""
-	if err == nil {
-		var a Accent
-		if a, err = d.Covers.ComputeAccent(ctx, mime, data); err == nil {
-			result = AccentJSON(id, a)
-			js = result
-		}
-	}
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if err != nil && d.Log != nil {
-		d.Log.Warn("accent failed", "cover", id, "err", err)
-	}
-	var old sql.NullString
-	werr := d.St.WriteSeq(ctx, func(tx *store.Tx) error {
-		if err := tx.QueryRow("SELECT accent FROM "+table+" WHERE id = ?", id).Scan(&old); err != nil {
-			return err
-		}
-		if _, err := tx.Exec("UPDATE "+table+" SET accent = ?, accent_for = ? WHERE id = ?", js, d.AccentFor(), id); err != nil {
-			return err
-		}
-		if old.Valid == (js != nil) && old.String == result {
-			return nil // unchanged (a renderer upgrade that gives the same colour): nothing for the feed
-		}
-		return bumpAccentShowers(tx, id)
-	})
-	if werr != nil {
-		return "", werr
-	}
-	return result, nil
+// CoverColors is what Segno computes from one cover, as JSON objects of the contract; "" when the image cannot be decoded.
+type CoverColors struct {
+	Accent string // §6.7
+	Window string // §6.9
 }
 
-// accentShowers are the queries (?1 = a cover id) of the objects whose accent is that cover's:
+// CoverColorsOf returns the colours of a cover, computing and storing first what is missing or outdated; sql.ErrNoRows for
+// an unknown cover. An image can be in both tables under one id (ids are content hashes); either row gives its colours.
+func (d *Derived) CoverColorsOf(ctx context.Context, id string) (CoverColors, error) {
+	c, err := d.computeColors(ctx, "covers", id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d.computeColors(ctx, "uploaded_covers", id)
+	}
+	return c, err
+}
+
+// computeColors is CoverColorsOf for the row in table (covers or uploaded_covers). An image that cannot be decoded is
+// stored as failed and logged, not returned as an error. The error is a database or context error.
+func (d *Derived) computeColors(ctx context.Context, table, id string) (CoverColors, error) {
+	// A colour object is stored in the column col, what it was computed for in col_for.
+	type color struct {
+		col, version string
+		compute      func(ctx context.Context, id, mime string, data []byte) (string, error)
+		result       *string
+	}
+	var out CoverColors
+	ext := "''"
+	if table == "covers" {
+		ext = "ext"
+	}
+	var mime, accentFor, windowFor string
+	if err := d.St.R.QueryRowContext(ctx, "SELECT mime, "+ext+", coalesce(accent, ''), coalesce(accent_for, ''), "+
+		"coalesce(window_colors, ''), coalesce(window_colors_for, '') FROM "+table+" WHERE id = ?", id).
+		Scan(&mime, &ext, &out.Accent, &accentFor, &out.Window, &windowFor); err != nil {
+		return out, err
+	}
+	var todo []color
+	if v := d.AccentFor(); accentFor != v {
+		todo = append(todo, color{"accent", v, d.accentJSON, &out.Accent})
+	}
+	if v := d.WindowColorsFor(); windowFor != v {
+		todo = append(todo, color{"window_colors", v, d.Covers.ComputeWindowColors, &out.Window})
+	}
+	if len(todo) == 0 {
+		return out, nil
+	}
+
+	var data []byte
+	var readErr error
+	if table == "uploaded_covers" { // a database error is returned, never stored as an undecodable image
+		if err := d.St.R.QueryRowContext(ctx, "SELECT data FROM uploaded_covers WHERE id = ?", id).Scan(&data); err != nil {
+			return out, err
+		}
+	} else {
+		data, readErr = os.ReadFile(library.CoverPath(d.Covers.DataDir, id, ext))
+	}
+	for _, c := range todo {
+		js, err := "", readErr
+		if err == nil {
+			js, err = c.compute(ctx, id, mime, data)
+		}
+		if ctx.Err() != nil {
+			return out, ctx.Err()
+		}
+		if err != nil {
+			js = ""
+			if d.Log != nil {
+				d.Log.Warn("cover colours failed", "kind", c.col, "cover", id, "err", err)
+			}
+		}
+		*c.result = js
+	}
+	// One write for all of them, so the objects that show the cover come once in the feed.
+	err := d.St.WriteSeq(ctx, func(tx *store.Tx) error {
+		changed := false
+		for _, c := range todo {
+			var old sql.NullString
+			if err := tx.QueryRow("SELECT "+c.col+" FROM "+table+" WHERE id = ?", id).Scan(&old); err != nil {
+				return err
+			}
+			// NULL: failed, not retried until the version changes
+			if _, err := tx.Exec("UPDATE "+table+" SET "+c.col+" = nullif(?, ''), "+c.col+"_for = ? WHERE id = ?",
+				*c.result, c.version, id); err != nil {
+				return err
+			}
+			changed = changed || old.String != *c.result
+		}
+		if !changed {
+			return nil // a renderer upgrade that gives the same colours: nothing for the feed
+		}
+		return bumpColorShowers(tx, id)
+	})
+	return out, err
+}
+
+func (d *Derived) accentJSON(ctx context.Context, id, mime string, data []byte) (string, error) {
+	a, err := d.Covers.ComputeAccent(ctx, mime, data)
+	if err != nil {
+		return "", err
+	}
+	return AccentJSON(id, a), nil
+}
+
+// colorShowers are the queries (?1 = a cover id) of the objects whose colours are that cover's:
 // albums and artists by their served cover; playlists by their upload, else Segno's picture or their one album's
 // cover (gen_cover_id, BP-CONN-08).
-var accentShowers = []struct{ table, query string }{
+var colorShowers = []struct{ table, query string }{
 	{"albums", "SELECT a.id FROM albums a WHERE " + library.AlbumCover + " = ?1 AND a.removed_at IS NULL"},
 	{"artists", "SELECT ar.id FROM artists ar WHERE " + library.ArtistCover + " = ?1 AND ar.removed_at IS NULL"},
 	{"playlists", "SELECT p.id FROM playlists p WHERE coalesce(p.cover_id, p.gen_cover_id) = ?1 " +
 		"AND p.removed_at IS NULL"},
 }
 
-// bumpAccentShowers puts the objects that show this cover's accent into the change feed (no generation change).
-func bumpAccentShowers(tx *store.Tx, cover string) error {
-	for _, sh := range accentShowers {
+// bumpColorShowers puts the objects that show this cover's colours into the change feed (no generation change).
+func bumpColorShowers(tx *store.Tx, cover string) error {
+	for _, sh := range colorShowers {
 		rows, err := tx.Query(sh.query, cover)
 		if err != nil {
 			return err

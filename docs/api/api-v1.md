@@ -24,7 +24,7 @@ to this server. There is **no OpenSubsonic compatibility, no Subsonic auth and n
 - G2. Handoff and take-over between devices within about 3 s, without polling.
 - G3. A local library index that stays current through a change feed; no manual sync and no full re-download.
 - G4. One round trip where a client would otherwise need N (`include=`, the change feed, waveform batches).
-- G5. Media data computed once on the server: waveforms in the v2 format of §6.6, accent colours, cover
+- G5. Media data computed once on the server: waveforms in the v2 format of §6.6, accent and window colours, cover
   sizes, exact stream metadata.
 - G6. Correct play history across devices, including offline batches, with a defined meaning of "a play".
 - G7. Offline support: exact sizes and resumable downloads of originals and transcodes.
@@ -136,7 +136,7 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
   Response `{ "items": [...], "offset": 0, "limit": 100, "total": 1234, "generation": "g_…" }`. Order is stable for one
   `generation` (§5.1) for content sorts (sorts by user data such as `played` or `rating` can move between pages); if it
   changes between pages the client restarts or relies on the change feed. Derived data (gain, cover renditions, accents,
-  waveforms) arriving in the background never changes `generation`.
+  window colours, waveforms) arriving in the background never changes `generation`.
 - **Cursor lists** (change feed, `GET /albums?sort=recent`): `cursor` (absent on the first call),
   `limit`. Response `{ "items" | "changes": [...], "cursor": "…", "hasMore": bool }`. Cursors are opaque.
 
@@ -158,7 +158,7 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
 - Clients MUST ignore unknown members and unknown enum values (an unknown event type is ignored, an unknown queue
   `state` is read as `paused`). Servers MUST ignore unknown request members.
 - `GET /server` (§3.6) lists in `features` only what depends on the tools Segno found at start (`transcode`,
-  `accents`); everything else is always there.
+  `accents`, `windowColors`); everything else is always there.
 
 ### 2.7 ETags and conditional requests
 
@@ -323,27 +323,29 @@ push connection (§11) the client needs no health polling.
   "name": "Living room",
   "software": { "name": "segno", "version": "0.1.0" },
   "apiVersions": [1],
-  "features": { "transcode": 1, "accents": 1 },
+  "features": { "transcode": 1, "accents": 1, "windowColors": 1 },
   "push": { "heartbeatMs": 25000 },
   "connect": { "resultTimeoutMs": 6000 },
   "transcode": { "formats": ["opus"] },
   "covers": { "sizes": [192, 472, 960, 1440], "version": "rend0001" },
   "accents": { "fallback": { "algorithm": "segno-artwork-accent", "version": 2, "kind": "brand", "color": "#2B7A82", "raw": "#47949C", "…": "…" } },
+  "windowColors": { "fallback": { "algorithm": "segno-window-colors", "version": 1, "scheme": "dark", "ground": "#16171A", "ink": "#F2F2F5", "accent": "#68BEC7" } },
   "limits": { "pageSize": 500, "playsPerUpload": 1000, "waveformBatch": 200 }
 }
 ```
 
 - `apiVersions`: the contract versions the server speaks (§2.6).
 - `features` lists only what depends on the tools Segno found at start: `transcode` when its Opus encoder works (§6.1;
-  without it `format=opus` answers `404 not_found` and `transcode.formats` is `[]`), `accents` when ImageMagick is there
-  (§6.7; without it `accents` is `null`). Everything else in this contract is always there and has no entry.
+  without it `format=opus` answers `404 not_found` and `transcode.formats` is `[]`), `accents` and `windowColors` when ImageMagick
+  is there (§6.7, §6.9; without it the members `accents` and `windowColors` are `null`). Everything else in this contract is always there and has no entry.
 - `covers.sizes` is the list of rendition sizes offered (§6.5): 192, 472, 960 and 1440, WebP only. Clients SHOULD pick
   from this list rather than assume a fixed one; any other size is served as the next size in the list (§6.5).
   `covers.version` is the renderer version (§6.5). Without ImageMagick `covers.sizes` is `[]`, there is no `version`,
   and only `size=original` is served.
 - `push.heartbeatMs` is the push ping interval (§11.1); `connect.resultTimeoutMs` is how long Segno waits for a target's
   command result (§7.9.9).
-- `accents.fallback` is the brand colour's Accent object for objects without a cover (§6.7).
+- `accents.fallback` is the brand colour's Accent object for objects without a cover (§6.7), and
+  `windowColors.fallback` the WindowColors object for them (§6.9).
 - `limits`: `pageSize` is the largest `limit` of offset lists and the change feed (§2.5), `playsPerUpload` the most
   plays per `POST /plays` (§9.2), `waveformBatch` the most songs per `POST /batch/waveforms` (§6.6).
 - `id`: a UUID created once per installation and stored in the database, so it also survives a database restore. It MUST
@@ -368,7 +370,7 @@ The contract does not say when or how Segno scans. Clients can rely on this:
 
 - A client never sees a partially scanned album: an album and its songs appear, change and disappear together in the
   change feed.
-- Derived data (computed gain, cover renditions, accents, waveforms) never blocks library reads; until computed, the
+- Derived data (computed gain, cover renditions, accents, window colours, waveforms) never blocks library reads; until computed, the
   fields are `null` (gain: tag values) or the endpoints answer `202` (§6). It arrives in the change feed as upserts,
   usually one of the album and its songs per album (a waveform requested on demand MAY arrive alone); it never changes
   `generation` (§5.1).
@@ -420,6 +422,7 @@ properties (`durationMs`, `sampleCount`, `file.*`) describe the audio stream, no
 | `replayGain` | `{albumGainDb, albumPeak}`\|null | Computed by the server; until then from embedded tags; null when neither exists. |
 | `cover` | Cover\|null | **null = no art** (no placeholder). |
 | `accent` | Accent\|null | §6.7; null until computed or without cover. |
+| `windowColors` | WindowColors\|null | §6.9; null until computed or without cover. |
 | `waveformsReady` | int | How many songs have a waveform. |
 | `sizeBytes` | int | Sum of original file sizes ("Music storage" estimates). |
 | `audioFormat` | string\|null | The songs' format for display: lossless as codec, bit depth and sample rate in kHz (`"FLAC 16/44.1"`, `"FLAC 24/96"`, `"ALAC 24/48"`, `"WAV 16/44.1"`), lossy as codec and kbit/s (`"MP3 320"`, `"AAC 256"`; file size over duration, so approximate for VBR). A mixed album shows the most common format by song count followed by `", mixed"` (`"FLAC 24/96, mixed"`). Hidden songs do not count; `null` without songs. |
@@ -455,7 +458,7 @@ properties (`durationMs`, `sampleCount`, `file.*`) describe the audio stream, no
 | `userRating`, `starredAt`, `playCount`, `lastPlayedAt` | | User data. |
 
 **Artist**: `id`, `name`, `sortName`, `sortKey`, `letter` (as on Album), `genres`, `albumCount`, `songCount`,
-`releaseCount`, `accent` (§6.7), `cover` (Cover\|null: an admin upload, else the artist provider's image, else null;
+`releaseCount`, `accent` (§6.7), `windowColors` (§6.9), `cover` (Cover\|null: an admin upload, else the artist provider's image, else null;
 never an album cover; §6.5), `userRating`, `starredAt`, `playCount`, `lastPlayedAt`, `meanRating`, `ratedCount`,
 `lastStartedAt`, `updatedAt`.
 
@@ -484,7 +487,7 @@ with `artistId` is a link, the others are plain text, so clients never parse nam
 `artistName` is the same text.
 
 **Playlist**: `id`, `name`, `comment`, `owner {id, name}`, `public`, `readOnly` (true when not owned), `songCount`,
-`durationMs`, `cover` (Cover\|null, §6.5), `accent`, `version`, `createdAt`, `updatedAt`, `updatedBy` (`{deviceId,
+`durationMs`, `cover` (Cover\|null, §6.5), `accent`, `windowColors`, `version`, `createdAt`, `updatedAt`, `updatedBy` (`{deviceId,
 deviceName}`\|null, the device of the last client write, for the replayed `PUT` of §2.8), `mosaic` (§7.9.15), and
 `songIds` (not in lists or search; in the feed, in `GET /playlists/{id}` and in every playlist write response).
 
@@ -509,7 +512,7 @@ its own artists' user data). An artist's also has `lastStartedAt`, `meanRating` 
 
 `GET /api/v1/library` → `{ "generation": "g_…", "counts": {artists, albums, songs, playlists}, "lastScanAt", "scanning",
 "libraries": [{id, name}] }`. `generation` changes with every content change the user can see; not with user data and
-not with derived data (gain, renditions, accents, waveforms), which still appear in the feed as upserts.
+not with derived data (gain, renditions, accents, window colours, waveforms), which still appear in the feed as upserts.
 
 `GET /api/v1/library/changes?cursor=<c>&limit=500&types=artist,album,song,playlist,userdata,resume`
 
@@ -782,7 +785,7 @@ Same formats and keys as §6.1, but the response is always **complete and exact*
 - A new image for an album gives a new `coverId`; old ids stay valid for 30 days, then `404`.
 - Artwork is external: an album's cover is an admin's upload (web page), else the best image of the configured album
   artwork providers (the folder's cover.* or embedded art, and web sources such as Deezer and iTunes); an artist's cover
-  is the upload, else the artist providers' best image, else `null`. Both carry `accent`.
+  is the upload, else the artist providers' best image, else `null`. Both carry `accent` and `windowColors`.
 
 ### 6.6 Waveforms
 
@@ -864,6 +867,58 @@ short while after such an upgrade some objects still carry the older `version` w
 ### 6.8 Media tickets
 
 Not offered.
+
+### 6.9 Window colours
+
+Colours for a whole window painted from the cover, for a client that offers one. Every object that carries `accent`
+carries `windowColors` too (Album, Playlist, Artist, and the `target` of a resume point, §8):
+
+```json
+{ "algorithm": "segno-window-colors", "version": 1, "coverId": "cv_…",
+  "scheme": "light", "ground": "#F3E600", "ink": "#191800", "accent": "#D51675" }
+```
+
+| Field | Use |
+|---|---|
+| `scheme` | `dark` or `light`: whether the ground counts as dark, for the title bar and the system's own controls |
+| `ground` | the whole window, one flat colour |
+| `ink` | titles, text and the Play button; nearly white on a dark ground, nearly black on a light one |
+| `accent` | stars, the played part of the waveform, the playing song, switched-on buttons |
+
+- They are independent of `accent` (§6.7), which is made for nearly black windows: each has its own `version`, and a
+  change to one leaves the other as it is. The `accent` in here is another colour than `accent.color`. Do not mix the two
+  sets in one window.
+- Other tones come from these: second lines are `ink` at 75 % opacity, the rest of the waveform is `ink` at 24 %, the glyph
+  on the Play button has the colour of `ground`.
+- **Contrast** (WCAG 2): `accent` is meant for signs and large text. It aims at 3 : 1 on `ground`, often has no more and can
+  stay slightly below, so a client that uses it for small text decides whether that is enough. `ink` has more than 4.5 : 1
+  on nearly every cover and about 4 : 1 on the worst. A cover with no other telling colour has `accent` = `ink`.
+- `null` until computed and without a cover. `GET /server` `windowColors.fallback` is the object for windows without a cover
+  (no `coverId`).
+- A server upgrade that brings the colours or raises their `version` computes them in the background, and each object comes
+  again in the feed. `coverId` ties them to their image.
+- `GET /api/v1/covers/{coverId}/window-colors` → the same object, `ETag`, for covers outside a payload.
+- Without ImageMagick `features.windowColors` is not listed and `GET /server` `windowColors` is `null`. A server that does
+  not know window colours sends none of these members, so a client treats a missing `windowColors` like `null`.
+
+**Algorithm** `segno-window-colors`. The reference is Segno's own code (`internal/media/windowcolors.go` in the Segno
+repository). A small difference in the picture can change the result, so clients use the served colours and do not compute
+their own. Channels are sRGB values from 0 to 1, *contrast* is that of WCAG 2, and "mix a with b by t" is `a + (b − a) × t`
+per channel.
+
+1. Picture: the cover's **original** bytes, ICC profiles honoured, EXIF orientation ignored, converted to sRGB, fitted into
+   192 × 192 px (Lanczos filter, never enlarged), of that the middle square. Pixels with an alpha under 128 of 255 do not
+   count; the others count with their un-premultiplied colour.
+2. Sort the pixels into 4096 boxes, 16 steps for each channel. A box's colour is the average of its pixels; the fullest box
+   gives `main`.
+3. `scheme` is `dark` if white has more contrast to `main` than black has, else `light`.
+4. `ground`: dark: `main` mixed with white by 0.02, or by 0.035 if its luminance is under 0.02. Light: `main` mixed with
+   black by 0.045.
+5. `ink`: dark: white mixed with `main` by 0.05. Light: black mixed with `main` by 0.1.
+6. `accent`: of the boxes with at least 1/70 of the counted pixels (rounded down) and a contrast of at least 1.7 to `ground`, the one with
+   the highest `n^0.35 × min(contrast, 4) × (0.15 + max(r, g, b) − min(r, g, b))`, `n` being its pixels; `ink` if there is
+   none. While its contrast to `ground` is under 3, mix it with `ink` by 0.12, at most 12 times.
+7. Round to 8 bits per channel.
 
 ## 7. Queues, leases, playback state
 
@@ -1954,7 +2009,7 @@ A resume point remembers where the user left an album: **a track and a position 
 | `positionMs` | int | Position inside the track. |
 | `songDurationMs` | int | Copied from the song. |
 | `updatedAt`, `updatedBy` | timestamp, `{deviceId, deviceName, kind}` | `kind` as on `playedBy` (§7.1), `null` when Segno has no device row for the id. |
-| `target` | object | `{name, artistName, cover, accent, songCount, userRating}` for the Continue Listening card. `userRating` is the album's rating (0–5) for the card's badge. A rating change sends no `resume.*`: it arrives as the album's user data (§5.1, `library.changed`), which a client overlays on the card. `target` is `null` while the album is removed but still remembered. |
+| `target` | object | `{name, artistName, cover, accent, windowColors, songCount, userRating}` for the Continue Listening card. `userRating` is the album's rating (0–5) for the card's badge. A rating change sends no `resume.*`: it arrives as the album's user data (§5.1, `library.changed`), which a client overlays on the card. `target` is `null` while the album is removed but still remembered. |
 
 **The client decides** whether to resume mid-track or at the track start (the client's rule, using `positionMs` and
 `songDurationMs`); the server stores and returns, never interprets. A resume point whose song was removed by a scan stays

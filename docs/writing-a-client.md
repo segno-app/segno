@@ -80,7 +80,8 @@ described in §4.5. Keep the `ETag` of an answer and send it as `If-None-Match`:
 `304` (§2.7).
 
 Covers: `GET /covers/{id}?size=472&v=<version>`, with a size and the version from `GET /server` (§6.5). With `v` you can
-cache the image for good. An album's `accent` has colours that fit its cover (§6.7).
+cache the image for good. An album's `accent` has colours that fit its cover (§6.7), and `windowColors` those for a
+whole window painted from it (§6.9).
 
 ### Play a song
 

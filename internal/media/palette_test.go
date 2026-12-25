@@ -92,8 +92,3 @@ func grey(c string) bool {
 	v, _ := parseHex(c)
 	return math.Abs(v[0]-v[1])*255 <= 1.01 && math.Abs(v[1]-v[2])*255 <= 1.01 && math.Abs(v[0]-v[2])*255 <= 1.01
 }
-
-func contrast(a, b [3]float64) float64 {
-	la, lb := relativeLuminance(a), relativeLuminance(b)
-	return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
-}

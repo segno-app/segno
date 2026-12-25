@@ -3,7 +3,7 @@
   "headers": {
     "Cache-Control": "private, no-cache",
     "Content-Type": "application/json",
-    "ETag": "\"b51c587f61c2b75eb499bbcb383e19b8\"",
+    "ETag": "\"4023630b3b05360d01c47f7aad76db0c\"",
     "Segno-Server-Time": "1794312001000"
   },
   "body": {
@@ -45,7 +45,8 @@
     },
     "features": {
       "accents": 1,
-      "transcode": 1
+      "transcode": 1,
+      "windowColors": 1
     },
     "id": "6f0c2c8e-6c4b-4d0e-9b8a-2d1f3a9c7e11",
     "limits": {
@@ -65,6 +66,16 @@
       "formats": [
         "opus"
       ]
+    },
+    "windowColors": {
+      "fallback": {
+        "algorithm": "segno-window-colors",
+        "version": 1,
+        "scheme": "dark",
+        "ground": "#16171A",
+        "ink": "#F2F2F5",
+        "accent": "#68BEC7"
+      }
     }
   }
 }

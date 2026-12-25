@@ -142,7 +142,8 @@ type Album struct {
 	DurationMs     int64              `json:"durationMs"`
 	Discs          []library.DiscInfo `json:"discs"`
 	Cover          *Cover             `json:"cover"`
-	Accent         json.RawMessage    `json:"accent"` // Accent JSON (§6.7) of the cover, null until computed
+	Accent         json.RawMessage    `json:"accent"`       // Accent JSON (§6.7) of the cover, null until computed
+	WindowColors   json.RawMessage    `json:"windowColors"` // WindowColors JSON (§6.9), as Accent
 	WaveformsReady int                `json:"waveformsReady"`
 	SizeBytes      int64              `json:"sizeBytes"`
 	AudioFormat    *string            `json:"audioFormat"` // "FLAC 16/44.1", "MP3 320", "…, mixed" (BP-OBJ-01); null without songs
@@ -210,6 +211,7 @@ type Artist struct {
 	ReleaseCount int             `json:"releaseCount"` // own albums (album artist), the artist menu's releases (Segno Connect)
 	SongCount    int             `json:"songCount"`
 	Accent       json.RawMessage `json:"accent"`
+	WindowColors json.RawMessage `json:"windowColors"`
 	Cover        *Cover          `json:"cover"`
 	UserRating   int             `json:"userRating"`
 	StarredAt    *string         `json:"starredAt"`
@@ -332,7 +334,7 @@ func idsJSON(ids []string) string {
 func albumSelect(user string) string {
 	return "SELECT a.id, a.name, a.sort_name, a.letter, a.sort_key, a.library_id, a.doc, a.year, a.song_count, a.duration_ms, a.discs, " +
 		"a.size_bytes, a.created_at, a.updated_at, coalesce(ua.rating, 0), ua.starred_at, coalesce(ua.play_count, 0), ua.last_played_at, " +
-		"ua.last_listened_at, ua.last_started_at, c.id, c.width, c.height, a.rg, c.accent, " +
+		"ua.last_listened_at, ua.last_started_at, c.id, c.width, c.height, a.rg, c.accent, c.window_colors, " +
 		"(SELECT count(*) FROM songs w WHERE w.album_id = a.id AND w.removed_at IS NULL AND w.wf IS NOT NULL " +
 		"AND w.wf_for = w.content_hash || '/" + strconv.Itoa(library.WaveformVersion) + "'), " +
 		releaseDay + " " +
@@ -362,12 +364,12 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 		var year, starred, played, listened, started sql.NullInt64
 		var created, updated int64
 		var cw, ch sql.NullInt64
-		var rg, accent sql.NullString
+		var rg, accent, window sql.NullString
 		var key []byte
 		var day sql.NullInt64
 		if err := rows.Scan(&a.ID, &a.Name, &a.SortName, &a.Letter, &key, &a.LibraryID, &doc, &year, &a.SongCount, &a.DurationMs, &discs,
 			&a.SizeBytes, &created, &updated, &a.UserRating, &starred, &a.PlayCount, &played, &listened, &started, &a.coverID, &cw, &ch, &rg,
-			&accent, &a.WaveformsReady, &day); err != nil {
+			&accent, &window, &a.WaveformsReady, &day); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -389,6 +391,9 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 		}
 		if accent.Valid {
 			a.Accent = json.RawMessage(accent.String)
+		}
+		if window.Valid {
+			a.WindowColors = json.RawMessage(window.String)
 		}
 		a.Artists = []Ref{}
 		a.ud = AlbumUserdata{Userdata{a.UserRating, a.StarredAt, a.PlayCount, a.LastPlayedAt}, a.LastListenedAt, a.LastStartedAt}
@@ -537,7 +542,7 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 	}
 	rows, err := db.QueryContext(ctx, "SELECT ar.id, ar.name, ar.sort_name, ar.letter, ar.sort_key, ar.genres, ar.album_count, ar.song_count, "+
 		"coalesce(ur.rating, 0), ur.starred_at, coalesce(ur.play_count, 0), ur.last_played_at, ur.last_started_at, ar.updated_at, "+
-		"c.id, c.width, c.height, c.accent, "+
+		"c.id, c.width, c.height, c.accent, c.window_colors, "+
 		"(SELECT count(*) FROM albums al WHERE al.removed_at IS NULL AND al.id IN (SELECT aa.album_id FROM album_artists aa "+
 		"WHERE aa.artist_id = ar.id AND aa.role = 1)), "+OwnRatingSQL(user)+" FROM artists ar "+
 		"LEFT JOIN covers c ON c.id = "+library.ArtistCover+UDJoin("artists", "ur", "ar", user)+
@@ -552,12 +557,12 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 		var genres string
 		var starred, played, started sql.NullInt64
 		var updated int64
-		var cid, accent sql.NullString
+		var cid, accent, window sql.NullString
 		var cw, ch sql.NullInt64
 		var key []byte
 		var ratedSum int
 		if err := rows.Scan(&a.ID, &a.Name, &a.SortName, &a.Letter, &key, &genres, &a.AlbumCount, &a.SongCount, &a.UserRating, &starred,
-			&a.PlayCount, &played, &started, &updated, &cid, &cw, &ch, &accent, &a.ReleaseCount, &ratedSum, &a.RatedCount); err != nil {
+			&a.PlayCount, &played, &started, &updated, &cid, &cw, &ch, &accent, &window, &a.ReleaseCount, &ratedSum, &a.RatedCount); err != nil {
 			return nil, err
 		}
 		a.MeanRating = MeanRating(ratedSum, a.RatedCount)
@@ -567,6 +572,9 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 		}
 		if accent.Valid {
 			a.Accent = json.RawMessage(accent.String)
+		}
+		if window.Valid {
+			a.WindowColors = json.RawMessage(window.String)
 		}
 		json.Unmarshal([]byte(genres), &a.Genres)
 		if a.Genres == nil {

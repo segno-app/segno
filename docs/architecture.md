@@ -25,7 +25,7 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
             │                                                   │ commit per album (scan) │
             │ inbox / changes ───► scanner ──► tag reader ─────┤ directory               │
             │                                                   │                         │
-            │ derived-work workers: gain (2), waveform (1), accent (1)                  ─┘│
+            │ derived-work workers: gain (2), waveform (1), cover colours (1)           ─┘│
             │ transcoder (on request, single-flight per key, own limit)                   │
             │ artwork fetcher (one lookup at a time)                                      │
             └───────────────────────────────────────────────────────────────────────────┘
@@ -33,14 +33,14 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
 
 - **Decision**: a single process. Heavy media work runs as child processes with timeouts, under `nice 10`: ffmpeg (decode,
   Opus transcode, PCM for waveforms), ImageMagick (cover renditions with ICC → sRGB, WebP, and the full-size sRGB decode
-  for accents), rsgain (loudness). Artwork providers are built in (ADR-08): HTTP lookups and folder reads in the
+  for accents and window colours), rsgain (loudness). Artwork providers are built in (ADR-08): HTTP lookups and folder reads in the
   process; `local` runs ffmpeg for embedded pictures.
 - **Derived work** (BP-SCAN-04): no job table. Each item records what it was computed for (`rg_for` for album gain,
-  `wf_for` for a song waveform, `accent_for` for a cover accent: content hash plus tool or algorithm version). An item is
+  `wf_for` for a song waveform, `accent_for` and `window_colors_for` for a cover's colours: content hash plus tool or algorithm version). An item is
   pending when that value differs from the current one, and a failed item (undecodable file, tool error) is stored with
   an empty result and the current value, so it is not retried until a full scan or a version change and a bad file
   cannot starve the rest. The pools are separate and commit independently: 2 gain workers (the fastest setting on
-  a hard disk, one album each), 1 waveform worker and 1 accent worker. A waveform requested by a client is computed
+  a hard disk, one album each), 1 waveform worker and 1 cover colour worker. A waveform requested by a client is computed
   alone (one decode) and committed at once. A restart finds the remaining pending items again. ImageMagick renders run
   one per CPU. Cover renditions are rendered on their first request, not as derived work (BP-COV-04).
 - **Transcodes** are not derived work: they run on request (ADR-07) in their own pools (2 for streams, 1 for download
@@ -79,7 +79,7 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   ```
 
   Uploaded playlist covers live in the database. The server id, all ids, user data, artwork results, waveforms (808
-  bytes each) and accents live in the database. There is no server secret and there are no media tickets (BP-TKT-01).
+  bytes each), accents and window colours live in the database. There is no server secret and there are no media tickets (BP-TKT-01).
 - **Backup** (REQ-OPS-02): `segno backup <file>` runs `VACUUM INTO`, which is safe while the server runs; the server
   also writes one copy a day into `backups/`. A backup of `backups/` + `artwork/` + the config file is complete: config
   file + that copy = everything that cannot be rebuilt. At start the server reconciles the database with the data
@@ -150,7 +150,7 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   `pruned_through_seq`, and a cursor below it → `410 cursor_expired`. `segno backup` writes a fresh random `feed_epoch`
   into the copy; cursors carry the epoch, and a cursor with another epoch gets `{op: "reset"}`.
 - **Generation**: bumped by content commits only (new, changed or removed artists, albums, songs, playlists). Derived data
-  (gain, renditions, accents, waveforms) changes `changed_seq` (so the feed carries the new values, one album unit at a
+  (gain, renditions, accents, window colours, waveforms) changes `changed_seq` (so the feed carries the new values, one album unit at a
   time) but **not** `generation`, so paged lists do not restart while the background work runs.
 - **HTTP**: `net/http` with the standard router patterns (`GET /api/v1/albums/{id}`), `encoding/json`, no web framework.
   One package per contract area. Problem+JSON errors from one helper. gzip for JSON over 1 KB (BP-OPS-02).
@@ -292,7 +292,7 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   sample count gives F as on Android. One worker: requested songs first, each committed alone and announced with
   `media.ready`, then every album, newest first. Requests are served latest first and interrupt an album pass between
   songs. Undecodable songs keep `wf_for` and answer `waveform_unavailable` until the file changes or a full scan resets
-  failures (accents too). Batch `missing` covers unknown, removed and undecodable songs.
+  failures (accents and window colours too). Batch `missing` covers unknown, removed and undecodable songs.
 - **Accents** (REQ-ACC-01): `internal/media/accent.go` is the reference for all apps. ImageMagick decodes the stored
   original to sRGB RGBA8 (`-profile sRGB`, ICC profiles honoured, no `-auto-orient` because CG ignores EXIF orientation
   there) to PAM; Go premultiplies with `(c·a + 127) / 255`, runs the box downsampler to 32×32, then the sampler and
@@ -301,6 +301,8 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   by 1, and the fixture covers within 0.05 per channel, same kind, for ≥ 90 % of them. Accents are stored per cover
   (`covers.accent`, `uploaded_covers.accent`) and computed by one background worker for every cover, newest album first;
   `GET /covers/{id}/accent` computes a missing one at once.
+- **Window colours** (BP-ACC-04): `internal/media/windowcolors.go`, stored beside the accent (`window_colors`) and computed by
+  the same worker. They have a decode of their own (192 px, Lanczos), so neither set depends on the other's arguments.
 
 ## ADR-08 Artwork providers
 
@@ -442,7 +444,7 @@ internal/config/        config file + env
 internal/store/         SQLite, migrations, queries, changed_seq, tombstones
 internal/library/       inbox, scanner, tags, sidecars, identity, integrity check
 internal/catalog/       feed, lists, objects, search, ratings, playlists
-internal/media/         stream, transcode, covers, waveform, accent, gain, artwork
+internal/media/         stream, transcode, covers, waveform, accent, window colours, gain, artwork
 internal/worker/        the one loop of every background worker (wake, idle, backoff), the inbox's too
 internal/playback/      queues, leases, plays, resume, Auto-DJ
 internal/push/          WebSocket hub, events
@@ -485,8 +487,8 @@ user's dislikes (BP-DJ-01, REQ-DJ-02).
 | Feature | When listed |
 |---|---|
 | `transcode` (incl. `offsetMs`, Opus downloads with `202`) | the Opus encoder check passed |
-| `accents` | ImageMagick is there |
+| `accents`, `windowColors` | ImageMagick is there |
 
-Everything else is always there and has no entry. Without ImageMagick there is no `accents` and `covers.sizes` stays
+Everything else is always there and has no entry. Without ImageMagick there is no `accents` or `windowColors`, and `covers.sizes` stays
 `[]`; without `transcode`, `format=opus` answers `404 not_found`. Not built: a history view (`GET /plays`), media
 tickets, pre-transcoding, SSE.

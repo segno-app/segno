@@ -11,7 +11,7 @@ import (
 	"segno/internal/media"
 )
 
-// Waveforms (contract §6.6) and accents (§6.7).
+// Waveforms (contract §6.6), accents (§6.7) and window colours (§6.9).
 
 // WaveformBatch is limits.waveformBatch.
 const WaveformBatch = 200
@@ -93,37 +93,20 @@ func (s *Server) batchWaveforms(w http.ResponseWriter, r *http.Request, p *princ
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"items": items, "pending": pending, "missing": missing})
 }
 
-// coverAccent is GET /covers/{id}/accent: computed now when it is not stored yet.
-func (s *Server) coverAccent(w http.ResponseWriter, r *http.Request, p *principal) {
-	id := r.PathValue("id")
-	var mime, ext string
-	var accent, accentFor sql.NullString
-	uploaded := false
-	err := s.Cat.St.R.QueryRowContext(r.Context(), "SELECT mime, ext, accent, accent_for FROM covers WHERE id = ?", id).
-		Scan(&mime, &ext, &accent, &accentFor)
-	if errors.Is(err, sql.ErrNoRows) {
-		uploaded = true
-		err = s.Cat.St.R.QueryRowContext(r.Context(), "SELECT mime, accent, accent_for FROM uploaded_covers WHERE id = ?", id).
-			Scan(&mime, &accent, &accentFor)
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		s.notFound(w, r)
-		return
-	}
-	if err != nil {
-		s.internal(w, r, err)
-		return
-	}
-	js := accent.String
-	if accentFor.String != s.Derived.AccentFor() {
-		if js, err = s.Derived.ComputeCoverAccent(r.Context(), id, mime, ext, uploaded); err != nil {
+// coverColors is GET /covers/{id}/accent (§6.7) and /window-colors (§6.9), pick choosing the object: computed now when
+// it is not stored yet.
+func (s *Server) coverColors(pick func(media.CoverColors) string) func(http.ResponseWriter, *http.Request, *principal) {
+	return func(w http.ResponseWriter, r *http.Request, p *principal) {
+		c, err := s.Derived.CoverColorsOf(r.Context(), r.PathValue("id"))
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			s.internal(w, r, err)
 			return
 		}
+		js := pick(c)
+		if js == "" {
+			s.notFound(w, r) // an unknown cover, or an image that cannot be decoded
+			return
+		}
+		s.writeJSON(w, r, http.StatusOK, json.RawMessage(js))
 	}
-	if js == "" {
-		s.notFound(w, r) // the image cannot be decoded
-		return
-	}
-	s.writeJSON(w, r, http.StatusOK, json.RawMessage(js))
 }

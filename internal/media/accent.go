@@ -377,12 +377,22 @@ const accentMaxSide = 2048
 // accent_for, so changing them recomputes every accent.
 var (
 	decodeArgs        = "-profile %s -colorspace sRGB -filter Box -resize " + strconv.Itoa(accentMaxSide) + "x" + strconv.Itoa(accentMaxSide) + "> -alpha on -depth 8"
-	decodeArgsVersion = func() string { s := sha256.Sum256([]byte(decodeArgs)); return hex.EncodeToString(s[:4]) }()
+	decodeArgsVersion = argsVersion(decodeArgs)
 )
+
+func argsVersion(args string) string {
+	s := sha256.Sum256([]byte(args))
+	return hex.EncodeToString(s[:4])
+}
 
 // DecodeRGBA decodes an image (its source bytes, of type mime) with ImageMagick to sRGB, ICC profile honoured, and
 // returns premultiplied RGBA8 in memory-row order.
 func (r *Renderer) DecodeRGBA(ctx context.Context, mime string, data []byte) ([]byte, int, int, error) {
+	return r.decodeRGBA(ctx, mime, data, decodeArgs)
+}
+
+// decodeRGBA is DecodeRGBA with the ImageMagick arguments dargs (%s is the profile path).
+func (r *Renderer) decodeRGBA(ctx context.Context, mime string, data []byte, dargs string) ([]byte, int, int, error) {
 	coder := map[string]string{"image/jpeg": "jpeg", "image/png": "png", "image/webp": "webp"}[mime]
 	if coder == "" {
 		return nil, 0, 0, fmt.Errorf("unsupported type %s", mime)
@@ -395,7 +405,7 @@ func (r *Renderer) DecodeRGBA(ctx context.Context, mime string, data []byte) ([]
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	args := append([]string{"-n", "10", r.Magick}, magickLimits...)
-	args = append(append(args, coder+":-"), strings.Fields(fmt.Sprintf(decodeArgs, r.profile))...)
+	args = append(append(args, coder+":-"), strings.Fields(fmt.Sprintf(dargs, r.profile))...)
 	cmd := exec.CommandContext(ctx, "nice", append(args, "pam:-")...)
 	cmd.Stdin = bytes.NewReader(data)
 	var stderr bytes.Buffer

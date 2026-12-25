@@ -71,10 +71,12 @@ func (s *Scanner) Scan(ctx context.Context, req Request, rep *Report) error {
 		if _, err := s.St.W.ExecContext(ctx, "UPDATE songs SET rg_for = NULL WHERE rg IS NULL AND rg_for IS NOT NULL"); err != nil {
 			return err
 		}
-		// Failed waveforms and accents too (a transient ffmpeg or ImageMagick failure is not permanent).
+		// Failed waveforms and cover colours too (a transient ffmpeg or ImageMagick failure is not permanent).
 		for _, q := range []string{"UPDATE songs SET wf_for = NULL WHERE wf IS NULL AND wf_for IS NOT NULL",
 			"UPDATE covers SET accent_for = NULL WHERE accent IS NULL AND accent_for IS NOT NULL",
-			"UPDATE uploaded_covers SET accent_for = NULL WHERE accent IS NULL AND accent_for IS NOT NULL"} {
+			"UPDATE uploaded_covers SET accent_for = NULL WHERE accent IS NULL AND accent_for IS NOT NULL",
+			"UPDATE covers SET window_colors_for = NULL WHERE window_colors IS NULL AND window_colors_for IS NOT NULL",
+			"UPDATE uploaded_covers SET window_colors_for = NULL WHERE window_colors IS NULL AND window_colors_for IS NOT NULL"} {
 			if _, err := s.St.W.ExecContext(ctx, q); err != nil {
 				return err
 			}

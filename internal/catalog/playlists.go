@@ -41,22 +41,23 @@ type DeviceRef struct {
 // Playlist is the contract's Playlist object. updatedBy: the device of the last client write,
 // which a replayed PUT needs (contract §2.8).
 type Playlist struct {
-	ID         string          `json:"id"`
-	Name       string          `json:"name"`
-	Comment    string          `json:"comment"`
-	Owner      Ref             `json:"owner"`
-	Public     bool            `json:"public"`
-	ReadOnly   bool            `json:"readOnly"`
-	SongCount  int             `json:"songCount"`
-	DurationMs int64           `json:"durationMs"`
-	Cover      *Cover          `json:"cover"`  // the upload, else the picture Segno made (Shelf/Fan), else null
-	Mosaic     []*Cover        `json:"mosaic"` // when cover is null: up to 4 covers of the first distinct albums
-	Accent     json.RawMessage `json:"accent"`
-	Version    int64           `json:"version"`
-	CreatedAt  string          `json:"createdAt"`
-	UpdatedAt  string          `json:"updatedAt"`
-	UpdatedBy  *DeviceRef      `json:"updatedBy"`
-	SongIDs    *[]string       `json:"songIds,omitempty"`
+	ID           string          `json:"id"`
+	Name         string          `json:"name"`
+	Comment      string          `json:"comment"`
+	Owner        Ref             `json:"owner"`
+	Public       bool            `json:"public"`
+	ReadOnly     bool            `json:"readOnly"`
+	SongCount    int             `json:"songCount"`
+	DurationMs   int64           `json:"durationMs"`
+	Cover        *Cover          `json:"cover"`  // the upload, else the picture Segno made (Shelf/Fan), else null
+	Mosaic       []*Cover        `json:"mosaic"` // when cover is null: up to 4 covers of the first distinct albums
+	Accent       json.RawMessage `json:"accent"`
+	WindowColors json.RawMessage `json:"windowColors"`
+	Version      int64           `json:"version"`
+	CreatedAt    string          `json:"createdAt"`
+	UpdatedAt    string          `json:"updatedAt"`
+	UpdatedBy    *DeviceRef      `json:"updatedBy"`
+	SongIDs      *[]string       `json:"songIds,omitempty"`
 }
 
 // visible is the SQL condition for playlists user can see (P15): own or public.
@@ -71,6 +72,7 @@ func (c *Catalog) playlists(ctx context.Context, db q, user string, ids []string
 		"p.created_at, p.updated_at, p.updated_by, coalesce(d.name, ''), "+
 		"coalesce(uc.id, gu.id, gc.id), coalesce(uc.width, gu.width, gc.width), coalesce(uc.height, gu.height, gc.height), "+
 		"CASE WHEN uc.id IS NOT NULL THEN uc.accent WHEN gu.id IS NOT NULL THEN gu.accent ELSE gc.accent END, "+
+		"CASE WHEN uc.id IS NOT NULL THEN uc.window_colors WHEN gu.id IS NOT NULL THEN gu.window_colors ELSE gc.window_colors END, "+
 		"uc.id IS NULL AND coalesce(gu.generated, 0) = 1 "+
 		"FROM playlists p LEFT JOIN users u ON u.id = p.owner_id LEFT JOIN devices d ON d.id = p.updated_by "+
 		"LEFT JOIN uploaded_covers uc ON uc.id = p.cover_id "+
@@ -88,10 +90,10 @@ func (c *Catalog) playlists(ctx context.Context, db q, user string, ids []string
 		var devName string
 		var cid sql.NullString
 		var cw, ch sql.NullInt64
-		var accent sql.NullString
+		var accent, window sql.NullString
 		var generated bool
 		if err := rows.Scan(&p.ID, &p.Name, &p.Comment, &p.Owner.ID, &p.Owner.Name, &p.Public, &p.Version, &created, &updated,
-			&by, &devName, &cid, &cw, &ch, &accent, &generated); err != nil {
+			&by, &devName, &cid, &cw, &ch, &accent, &window, &generated); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -106,6 +108,9 @@ func (c *Catalog) playlists(ctx context.Context, db q, user string, ids []string
 		}
 		if accent.Valid {
 			p.Accent = json.RawMessage(accent.String)
+		}
+		if window.Valid {
+			p.WindowColors = json.RawMessage(window.String)
 		}
 		if withSongs {
 			p.SongIDs = &[]string{}

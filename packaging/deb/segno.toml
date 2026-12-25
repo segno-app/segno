@@ -56,7 +56,7 @@ path = "/srv/segno/music"
 
 # External tools. Empty (the default) = looked up on PATH (/usr/local/bin:/usr/bin:/bin in the systemd unit).
 # ffmpeg and ffprobe are required; without ImageMagick 7 (magick) covers are served as originals only and there are
-# no accents; without rsgain gain comes from the tags.
+# no accents or window colours; without rsgain gain comes from the tags.
 [tools]
 # ffmpeg = "/usr/bin/ffmpeg"
 # ffprobe = "/usr/bin/ffprobe"

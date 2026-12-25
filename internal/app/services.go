@@ -76,7 +76,7 @@ func (s *Services) Degraded() []string {
 		ok   bool
 		mode string
 	}{
-		{s.Tools.Magick.OK(), "covers: original only, no accents"},
+		{s.Tools.Magick.OK(), "covers: original only, no accents or window colours"},
 		{s.Tools.Rsgain.OK(), "gain: tag values only"},
 	} {
 		if !t.ok {
