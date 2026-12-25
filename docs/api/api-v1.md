@@ -1447,7 +1447,10 @@ Every action except `pause` means "keep or start playing". A target never pauses
 
 The target confirms each command with the header **`Segno-Command: <commandId>`** on the write that carries it out: the
 `PATCH …/playback` it makes, or a heartbeat if nothing else changes. Segno then sends `command.done {commandId, by}` to
-the sender and logs it. A target that cannot carry it out sends the header on a `PATCH …/playback {kind: heartbeat, positionMs}`
+the sender and logs it. The `live.updated` of the write that carries out a command goes out before its `command.done`. A
+confirmation by a heartbeat sends no `live.updated`, unless it confirms a takeover, and `command.failed` can come before
+the `live.updated` that follows it. On a connection without `since`, or after `resync`, `command.done` can arrive before
+the first `live.updated`. A target that cannot carry it out sends the header on a `PATCH …/playback {kind: heartbeat, positionMs}`
 together with `Segno-Command-Error: <reason>` (e.g. `song_unavailable`); Segno sends `command.failed {commandId, reason,
 by}`. With no confirmation within `resultTimeoutMs` (6 s), Segno sends `command.failed {reason: "no_answer"}`.
 There is no retry. `items` and `stop` need no confirmation: Segno does not wait for them, and a holder sends no write
@@ -2212,8 +2215,8 @@ Phone (holder ls_A, playing Q1)       Segno                                  Mac
   |                                   | lease moves to the Mac               |
   |<-- queue.command stop             |                                      |
   |    {reason: transferred}          |                                      |
-  |<-- command.done {c_1, by: Mac} ---|                                      |
   |<-- live.updated ------------------|-- live.updated --------------------->|
+  |<-- command.done {c_1, by: Mac} ---|                                      |
 
 No answer within resultTimeoutMs (6 s), or any Segno-Command-Error on ls_B: ls_B is dropped, the phone plays on,
 the phone gets command.failed {reason}; a late write with ls_B -> 409 lease_lost.
