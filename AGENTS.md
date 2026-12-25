@@ -20,9 +20,12 @@ This is a hobby project.
 - **Decide small questions while building.** Take the simplest option that fits the contract, write it down in one line (the
   commit message, or a rule in `docs/api/behaviour-rules.md` if it changes behaviour), and move on. Ask the maintainer only
   for product choices.
-- **The contract is the exception.** `docs/api/api-v1.md` is what the apps are built against; it changes together with
-  them, and the commit says so. Clients read it on its own, so it names no BP, REQ or ADR ids and links to no other doc:
-  write the rule out, and let the BP row point to its § number. § numbers stay stable.
+- **The contract is the exception.** `docs/api/api-v1.md` is what the apps are built against, so a change there is a
+  change for every app, and the commit says so. Clients read it on its own, so it names no BP, REQ or ADR ids and links
+  to no other doc: write the rule out, and let the BP row point to its § number. § numbers stay stable.
+  Whoever changes the contract also decides about the numbers in `apiVersions` (§2.6, sent by
+  `internal/httpapi/server.go`): add one when apps can come to depend on something new, remove one when apps built for
+  it no longer work. The commit says what was decided.
 
 ## Where things are
 

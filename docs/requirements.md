@@ -211,5 +211,5 @@ Product rules that no requirement above states.
 - **Web page search** supports tags `media:`, `label:`, `genre:` and `year:`; album facts show edition, format, size and
   the date a replaced copy arrived (the first "added" date stays).
 - **Genres** are capitalised in the library ("Heavy Metal").
-- **Segno Connect ships with its apps.** There is no feature flag, no compatibility path for older app versions and no
-  fallback in the apps for an older Segno.
+- **Segno Connect has no optional parts.** There is no feature flag and no fallback in the apps for an older Segno.
+  Server and apps are released separately; `apiVersions` tells an app whether the two fit (contract §2.6).

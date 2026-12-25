@@ -21,9 +21,11 @@ plays: no queue is shared, nothing appears in Recently Played or Continue Listen
 - **A server for testing.** [Install Segno](install.md) with a few albums of its own, and don't develop against the
   library you listen to. Ratings, plays and queues are real there. Give the client its own account (`segno useradd`, or
   the Users page).
-- **JSON over HTTP, one version.** All paths start with `/api/v1`. The API has no compatibility mode, so say which Segno
-  version your client is built for and link to the reference at that version's tag. Ignore members and enum values you
-  don't know (§2.6).
+- **JSON over HTTP.** All paths start with `/api/v1`. Say which Segno version your client is built for and link to the
+  reference at that version's tag. Ignore members and enum values you don't know (§2.6).
+- **Check the version number.** Your client is built for one number of the contract; the current one is 1. If
+  `apiVersions` in `GET /server` has only higher numbers, the client is too old; if it has only lower ones, the server
+  is. Show a message and carry on (§2.6).
 - **Subsonic clients don't work with Segno,** and a Subsonic library is no starting point.
 - **No CORS.** A web page from another address cannot call the API. Segno's own web player is in
   [`internal/web/player`](../internal/web/player): plain JavaScript that reaches level 3, and a good example to read.

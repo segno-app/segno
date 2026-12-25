@@ -142,9 +142,14 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
 
 ### 2.6 Versioning
 
-- Major version in the path. A breaking change is `/api/v2`; a server MAY serve both for a while.
-- Segno and its apps are released together. The contract has no feature flags and no compatibility path for older app or
-  server versions, so an app needs the Segno version it was built for.
+- `GET /server` (§3.6) lists in `apiVersions` the version numbers of this contract that the server speaks. The current
+  number is 1. It is not the `v1` in the path: every path starts with `/api/v1`, whatever the numbers are.
+- Segno adds a number when apps can come to depend on something new. It removes a number when apps built for that number
+  no longer work. The numbers in the list are consecutive, and the list is never empty.
+- Segno and its apps are released separately. An app knows the one number it was built for and looks for it in the list.
+  If it is there, the two fit. If the list has only higher numbers, the app is too old; if it has only lower ones, the
+  server is too old. The app then shows a message that says which of the two needs an update. It blocks nothing: the user
+  can go on, and what still works keeps working.
 - Clients MUST ignore unknown members and unknown enum values (an unknown event type is ignored, an unknown queue
   `state` is read as `paused`). Servers MUST ignore unknown request members.
 - `GET /server` (§3.6) lists in `features` only what depends on the tools Segno found at start (`transcode`,
@@ -322,6 +327,7 @@ success is enough for "reachable"; with an open push connection (§11) the clien
 }
 ```
 
+- `apiVersions`: the contract versions the server speaks (§2.6).
 - `features` lists only what depends on the tools Segno found at start: `transcode` when its Opus encoder works (§6.1;
   without it `format=opus` answers `404 not_found` and `transcode.formats` is `[]`), `accents` when ImageMagick is there
   (§6.7; without it `accents` is `null`). Everything else in this contract is always there and has no entry.

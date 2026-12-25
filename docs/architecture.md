@@ -229,14 +229,14 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   - **Device facts come from the device** (BP-CONN-07, BP-CONN-35): every request and the sign-in carry `Segno-Device`;
     Segno stores the reported name, `kind`, `player` and app, and serves them to all clients. It derives nothing from
     the platform or the model.
-  - **No fallbacks**: no feature flag, no compatibility path for older app versions, no fallback in the apps for an
-    older Segno; they ship together, and the contract changes together with the apps. There are no client-made
+  - **No fallbacks**: no feature flag and no fallback in the apps for an older Segno. Server and apps are released
+    separately; `apiVersions` tells an app whether the two fit (contract §2.6). There are no client-made
     queues (`POST /queues`, `PUT` and `PATCH /queues/{id}`), no client lease endpoints, no
     `POST /autodj/{station}/next`, no non-holder playback writes, no client writes of album resume points, and no
     `lease.*` events.
 - **Consequences**:
   - The apps hold no rules: they render `live.updated`, send commands, and play when told. A rule changes in one place.
-  - An app needs the Segno version it was built for.
+  - An app is built for one version of the contract (contract §2.6).
   - Persisted: the live queue, the last player, the end-of-queue setting. In memory, per server run: pending command
     results and hand-offs (6 s), the expired leases a returning holder may get back, play progress of the current song.
     A restart loses at most those.

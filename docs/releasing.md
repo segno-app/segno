@@ -10,7 +10,7 @@ How a version goes from `main` to an installable package. A minor release (v0.N.
    - `### What changes`: one bullet per change, with its `REQ-`/`BP-` ids;
    - `### Upgrade`: migrations (number and what they do), the pre-migrate backup, and the rollback path;
    - `### For the apps`: what a client must or may do differently, with the `docs/api/api-v1.md` sections that carry the
-     contract; "nothing" if there is no client-visible change.
+     contract, and any number added to or removed from `apiVersions` (§2.6); "nothing" if there is no client-visible change.
 3. **Run `scripts/ci-container.sh`** on the commit to release. It runs `scripts/ci.sh` (gofmt, `go vet`,
    `go test -race`) inside the Debian 13 container and must be green. It uses local Docker if present, else Docker on a
    remote host over ssh: the one given as argument, else the one in `git config segno.buildHost`.
