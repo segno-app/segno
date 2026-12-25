@@ -13,9 +13,8 @@ changes something here; `vercel.json` skips the others, except when it cannot fi
 - `style.css` holds what all pages share: colours, type, header, footer, buttons, windows, phones. CSS for one page stands in
   that page. `site.js` only closes the Apps menu. Header and footer are repeated in every page: change them in all seven.
 - Each app has a colour of its own, set in the lines `.android{--h…}` to `.server{--h…}` in `style.css`.
-- The downloads of each app stand in the line below the comment "The download" near the end of its page. The Mac, Linux and
-  Windows pages link to the files of one version of segno-desktop: change the version there with every release. The
-  Android page gets the same once that app has a release.
+- The downloads of each app stand in the line below the comment "The download" near the end of its page. They link to the files
+  of one version of segno-android or segno-desktop: change the version there with every release.
 - `covers/kites-*.webp` are the three covers of the finder on `server.html`.
 - What the page says about Segno comes from the requirements of Segno and its apps, and the install steps from Segno's
   README. Change it with them.
