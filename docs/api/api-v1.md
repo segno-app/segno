@@ -336,8 +336,9 @@ push connection (§11) the client needs no health polling.
 
 - `apiVersions`: the contract versions the server speaks (§2.6).
 - `features` lists only what depends on the tools Segno found at start: `transcode` when its Opus encoder works (§6.1;
-  without it `format=opus` answers `404 not_found` and `transcode.formats` is `[]`), `accents` and `windowColors` when ImageMagick
-  is there (§6.7, §6.9; without it the members `accents` and `windowColors` are `null`). Everything else in this contract is always there and has no entry.
+  without it `format=opus` answers `404 not_found` and `transcode.formats` is `[]`), `accents` and `windowColors` when
+  ImageMagick is there (§6.7, §6.9; without it the members `accents` and `windowColors` are `null`). Everything else in
+  this contract is always there and has no entry.
 - `covers.sizes` is the list of rendition sizes offered (§6.5): 192, 472, 960 and 1440, WebP only. Clients SHOULD pick
   from this list rather than assume a fixed one; any other size is served as the next size in the list (§6.5).
   `covers.version` is the renderer version (§6.5). Without ImageMagick `covers.sizes` is `[]`, there is no `version`,
@@ -370,8 +371,8 @@ The contract does not say when or how Segno scans. Clients can rely on this:
 
 - A client never sees a partially scanned album: an album and its songs appear, change and disappear together in the
   change feed.
-- Derived data (computed gain, cover renditions, accents, window colours, waveforms) never blocks library reads; until computed, the
-  fields are `null` (gain: tag values) or the endpoints answer `202` (§6). It arrives in the change feed as upserts,
+- Derived data (computed gain, cover renditions, accents, window colours, waveforms) never blocks library reads; until
+  computed, the fields are `null` (gain: tag values) or the endpoints answer `202` (§6). It arrives in the change feed as upserts,
   usually one of the album and its songs per album (a waveform requested on demand MAY arrive alone); it never changes
   `generation` (§5.1).
 
@@ -824,7 +825,7 @@ Rules:
 
 ### 6.7 Accent colours
 
-Every object with a cover carries `accent` (Album, Playlist, Artist):
+Every object with a cover carries `accent` (Album, Playlist, Artist, and the `target` of a resume point, §8):
 
 ```json
 { "algorithm": "segno-artwork-accent", "version": 2, "coverId": "cv_…", "kind": "chromatic",

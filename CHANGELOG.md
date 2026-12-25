@@ -2,6 +2,42 @@
 
 What changes in each version, what an upgrade needs, and what an app has to do.
 
+## 0.43.0 (2026-12-25)
+
+Colours for a whole window from each cover, a transfer that cannot leave two devices playing, and a package that starts
+again as soon as the cause of a failed start is fixed.
+
+### What changes
+
+- **Window colours.** Segno works out a ground, a text colour and an accent from each cover, for apps that paint a whole
+  window in them. They stand beside the accent colour, which stays as it is (REQ-ACC-02, BP-ACC-04).
+- **Transfers.** A device that does not confirm in time that it took over the music is told to stop, so that it does not
+  play next to the old one (BP-CONN-02).
+- **Versions.** `GET /health` names the contract versions the server speaks, so an app can tell before the sign-in whether
+  the two fit (BP-OPS-05).
+- **Debian package.** After failed starts, `sudo systemctl restart segno` works at once; systemd no longer refuses it for
+  minutes. The config and the install guide explain which access the user `segno` needs and how to see why a start failed.
+- **Docker.** The install guide shows Docker Compose from the download to the settings.
+
+### Upgrade
+
+- Migration 0043 adds the window colours (schema 42 to 43). Segno copies the database to `backups/` in its data folder
+  before it migrates.
+- Segno then computes the colours in the background, and every album, artist and playlist with a cover comes once more in
+  the change feed.
+- To go back, install 0.42.0 and restore that copy, as [the install guide](docs/install.md) describes. 0.42.0 does not open
+  a database of schema 43.
+
+### For the apps
+
+Nothing is required, and `apiVersions` stays `[1]`. New to use:
+
+- `windowColors` on every object that carries `accent`, `GET /covers/{coverId}/window-colors`, and `windowColors` in
+  `GET /server` with the colours for windows without a cover (contract §3.6, §6.9).
+- `apiVersions` in `GET /health`, and what its numbers mean (contract §2.6, §3.6).
+- A `stop` with the reason `transfer_cancelled` can now also come after a transfer that was not confirmed in time
+  (contract §7.9.7, §12.1).
+
 ## 0.42.0 (2026-12-25)
 
 The first public version: a music server for one home, with a shared library, a player in the browser and one live queue on
