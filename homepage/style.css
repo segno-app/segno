@@ -9,6 +9,7 @@
 .macos{--h:268;--c:.8}
 .linux{--h:147;--c:.95}
 .windows{--h:8;--c:.95}
+.foobar{--h:28;--c:1.05}
 .web{--h:200;--c:.8}
 .server{--h:76;--c:.9}
 :root,.own{--bg:oklch(.2 calc(.022*var(--c)) var(--h));--deep:oklch(.15 calc(.016*var(--c)) var(--h));--lift:oklch(.29 calc(.035*var(--c)) var(--h));

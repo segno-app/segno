@@ -94,6 +94,12 @@
 /* Browser: the address is the way in, and the page runs out of the section */
 .web{background:var(--deep);padding-bottom:0}.web .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(30px,3.4vw,46px) 5vw}
 .browser{grid-column:1/3}.browser img{aspect-ratio:1920/860;object-fit:cover;object-position:0 0}
+/* foobar2000: whole-window colours, dark and light side by side */
+.foobar .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(26px,3vw,40px) 5vw}
+.foobar .say p:first-child{margin-top:0}
+.foobar .duo{grid-column:1/3;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,2vw,24px)}
+.foobar .duo figure{margin:0}.foobar .duo figcaption{margin-top:12px;font-size:15px;color:var(--soft)}
+.foobar .win{border-radius:8px}
 
 /* Install */
 .setup{background:var(--bg)}
@@ -111,7 +117,7 @@ pre{margin:0;padding:13px 16px;overflow-x:auto;flex:1;font:15px/1.5 ui-monospace
 .stage{padding-right:0}.phone{position:relative;right:auto;bottom:auto;width:54%;margin:-25% 0 0 auto;border-radius:24px}.try{margin-top:34px}}
 @media(max-width:900px){.care .in,.android .in{grid-template-columns:minmax(0,1fr)}.trip{max-width:700px}
 .pair{display:block}.pair>.own{display:block;padding:clamp(56px,7.5vw,104px) max(5vw,18px)}.linux .half,.half{display:flex;flex-direction:column;max-width:700px;justify-self:auto}}
-@media(max-width:600px){.macos .in,.web .in{grid-template-columns:minmax(0,1fr);gap:14px}.macos .win{grid-area:auto;margin-top:16px}.browser{grid-column:auto;margin:16px -10px 0}.browser img{aspect-ratio:1/1}
+@media(max-width:600px){.macos .in,.web .in,.foobar .in{grid-template-columns:minmax(0,1fr);gap:14px}.macos .win{grid-area:auto;margin-top:16px}.foobar .duo{grid-column:auto;grid-template-columns:minmax(0,1fr);gap:20px;margin-top:16px}.browser{grid-column:auto;margin:16px -10px 0}.browser img{aspect-ratio:1/1}
 .which{gap:8px}.which a{padding:0 14px 0 11px;gap:9px;min-height:48px}.which svg{height:24px}.trip{padding-bottom:0}.trip .hand{grid-column:1/15}.trip .hand+.hand{grid-column:17/31}
 .linux .fit{padding:0 8% 12% 0}.slim{width:40%}}
 @media(max-width:430px){.pick button{width:52px;height:52px}}
@@ -130,6 +136,7 @@ pre{margin:0;padding:13px 16px;overflow-x:auto;flex:1;font:15px/1.5 ui-monospace
 <a href="mac.html">Mac<small>macOS 26, on glass</small></a>
 <a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
 <a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="foobar2000.html">foobar2000<small>Windows, as a component</small></a>
 <a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
 <a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
 </nav></details>
@@ -211,6 +218,7 @@ pre{margin:0;padding:13px 16px;overflow-x:auto;flex:1;font:15px/1.5 ui-monospace
 <li><a href="mac.html"><svg viewBox="0 0 136 92" aria-hidden="true"><rect x="16" y="6" width="104" height="70" rx="7" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="28" y="20" width="38" height="38" rx="3" fill="var(--raw)"/><path d="M76 24h32M76 34h26M76 44h32M76 54h20" stroke="var(--tint)" stroke-width="3.500" stroke-linecap="round"/><path d="M4 80h128c0 6-4 9-9 9H13c-5 0-9-3-9-9z" fill="var(--tint)"/></svg>Mac</a></li>
 <li><a href="linux.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="10" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><path d="M4 22h118" stroke="var(--tint)" stroke-width="2.500"/><circle cx="111" cy="13" r="4" fill="var(--tint)"/><rect x="46" y="10" width="34" height="6" rx="3" fill="var(--tint)"/><g fill="var(--raw)"><rect x="14" y="32" width="28" height="28" rx="3"/><rect x="49" y="32" width="28" height="28" rx="3"/><rect x="84" y="32" width="28" height="28" rx="3"/></g><path d="M14 74h98" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Linux</a></li>
 <li><a href="windows.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="4" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><path d="M88 14h7M100 10.500h7v7h-7zM112 10.500l6 7m0-7-6 7" stroke="var(--tint)" stroke-width="2" fill="none"/><rect x="13" y="24" width="24" height="52" rx="2" fill="var(--deep)"/><path d="M18 32h14M18 41h14M18 50h10" stroke="var(--tint)" stroke-width="3" stroke-linecap="round"/><rect x="46" y="24" width="30" height="30" rx="2" fill="var(--raw)"/><rect x="83" y="24" width="30" height="30" rx="2" fill="var(--raw)"/><path d="M46 68h67" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Windows</a></li>
+<li><a href="foobar2000.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="4" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="15" y="16" width="44" height="44" rx="3" fill="var(--raw)"/><path d="M70 22h40M70 34h30M70 46h36M70 56h24" stroke="var(--tint)" stroke-width="3.500" stroke-linecap="round"/><path d="M15 74v-5M24 74v-9M33 74v-6M42 74v-11M51 74v-8M60 74v-12M69 74v-7M78 74v-10M87 74v-6M96 74v-9M105 74v-5M111 74v-4" stroke="var(--raw)" stroke-width="3.500" stroke-linecap="round"/></svg>foobar2000</a></li>
 <li><a href="web-player.html"><svg viewBox="0 0 126 92" aria-hidden="true"><rect x="3" y="4" width="120" height="84" rx="10" fill="var(--lift)" stroke="var(--tint)" stroke-width="3.500"/><rect x="14" y="13" width="98" height="13" rx="6.500" fill="var(--tint)"/><rect x="14" y="36" width="40" height="40" rx="3" fill="var(--raw)"/><path d="M66 42h44M66 54h34M66 66h40" stroke="var(--tint)" stroke-width="4" stroke-linecap="round"/></svg>Any browser</a></li>
 </ul></div></div>
 
@@ -245,6 +253,15 @@ pre{margin:0;padding:13px 16px;overflow-x:auto;flex:1;font:15px/1.5 ui-monospace
 <div class="fit"><img class="win" src="clients/windows-playing.webp" width="1920" height="1291" loading="lazy" alt="Now Playing in the Windows app: the large cover of Nine Miles of Salt, the controls below it and the album’s songs at the right"></div>
 </div></div>
 </div>
+
+<div class="band own foobar" id="on-foobar2000"><div class="in">
+<div class="say"><h3>Segno for foobar2000</h3><p class="need">For foobar2000 2.x on Windows (x64) with Columns UI</p><a class="src" href="foobar2000.html">More about Segno for foobar2000</a></div>
+<div class="say"><p>Keep foobar2000’s output, DSPs and local playlists, and add Segno as a self-drawn panel. Now Playing paints the whole window in the cover’s own colours — deep and saturated for a dark cover, bright with dark text for a light one — over a live waveform seek bar.</p></div>
+<div class="duo">
+<figure><img class="win" src="clients/foobar2000-playing-dark.webp" width="1600" height="1000" loading="lazy" alt="Now Playing in Segno for foobar2000: The Long Red Hour on a warm terracotta ground, with the queue and waveform below"><figcaption>A dark cover gives the whole window a deep, saturated ground.</figcaption></figure>
+<figure><img class="win" src="clients/foobar2000-playing-light.webp" width="1600" height="1000" loading="lazy" alt="Now Playing in Segno for foobar2000: Paper Garden on a light pale ground with dark text, queue and waveform"><figcaption>A light cover turns the whole window light, with dark ink.</figcaption></figure>
+</div>
+</div></div>
 
 <div class="band own web" id="on-web"><div class="in">
 <div class="say"><h3>And in any browser</h3><a class="src" href="web-player.html">More about the web player</a></div>
@@ -285,7 +302,7 @@ mkdir -m 700 data</pre><button>Copy</button></div>
 <footer class="band"><div class="in"><div>
 <h2>Why Segno?</h2>
 <p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
-<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="foobar2000.html">foobar2000</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
 <nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="#install">Install</a><a href="#">Back to top</a></nav>
 <p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
 <img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>

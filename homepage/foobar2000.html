@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" class="foobar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segno for foobar2000</title>
+<meta name="description" content="Segno for foobar2000: a self-drawn Columns UI panel with whole-window cover colours, live waveform, and foobar2000’s own output, DSPs and menus.">
+<meta name="theme-color" content="#1e1310">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/red-hat-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/red-hat-text.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<style>
+/* Opening: the whole window takes the cover's colour — switch between a dark cover and a light one. */
+.open .in{text-align:center}.open .lead{margin:18px auto 0}.open .go{justify-content:center}
+.switch{display:inline-flex;border:1.5px solid var(--line);border-radius:99px;padding:3px;margin:clamp(26px,3.2vw,42px) auto 22px}
+.switch button{min-height:42px;padding:0 20px;border-radius:99px;font-weight:600;color:var(--soft)}
+.switch button:hover{color:var(--ink)}
+.switch [aria-pressed=true]{background:var(--raw);color:var(--dark)}
+.stage{position:relative;display:grid;border-radius:8px;overflow:hidden;box-shadow:0 30px 70px #0009;outline:1px solid #ffffff2e}
+.stage img{grid-area:1/1;display:block;width:100%;height:auto;transition:opacity .4s}
+.stage img[hidden]{display:block;opacity:0;pointer-events:none}
+.open .note{margin-top:16px}
+
+/* Neutral overviews beside cover-coloured album pages */
+.pages .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px clamp(20px,3vw,40px);margin-top:44px}
+.pages figure{margin:0;display:flex;flex-direction:column;gap:14px}
+.pages .win{border-radius:8px}
+.pages h3{font-size:clamp(21px,2.1vw,26px)}.pages p{color:var(--soft)}
+
+/* Shortcuts and details */
+.keys-band .in{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px 5vw;align-items:start}
+.keys-band p{color:var(--soft);margin-top:16px;max-width:52ch}
+.keys{margin:0;display:grid;grid-template-columns:auto 1fr;gap:0 24px;align-items:center}
+.keys>*{margin:0;padding:11px 0;border-top:1px solid var(--line);height:100%}
+.raw .three{border-top:2px solid var(--dark);padding-top:26px}
+@media(max-width:820px){.pages .in,.keys-band .in{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header><a class="logo" href="index.html"><img src="icon.svg" alt="">Segno</a><a class="hide" href="index.html#features">Features</a>
+<details class="menu"><summary>Apps<svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><nav aria-label="Apps and server">
+<a href="android.html">Android<small>Phones, and Android Auto</small></a>
+<a href="mac.html">Mac<small>macOS 26, on glass</small></a>
+<a href="linux.html">Linux<small>Ubuntu with GNOME</small></a>
+<a href="windows.html">Windows<small>Windows 11 and 10</small></a>
+<a href="foobar2000.html" aria-current="page">foobar2000<small>Windows, as a component</small></a>
+<a href="web-player.html">Web player<small>Any browser, nothing to install</small></a>
+<a href="server.html">Your server<small>Covers, inbox, people, statistics</small></a>
+</nav></details>
+<a class="hide" href="server.html">Your server</a><a href="index.html#install">Install</a><a href="https://github.com/segno-app">GitHub</a></header>
+<main>
+<div class="open"><div class="band"><div class="in">
+<h1>The whole window, in the cover’s&nbsp;colours</h1>
+<p class="lead">Segno for foobar2000 is a Direct2D Columns UI panel built on the same Rust core as the desktop apps. Now Playing gives the entire window to the album — dark when the cover is dark, light with dark ink when it’s light.</p>
+<p class="go"><a class="btn full" href="#get">How to get it</a></p>
+<div class="switch" role="group" aria-label="Choose a cover look">
+<button data-look="dark" data-h="28" data-c="1.05" aria-pressed="true">Dark cover</button>
+<button data-look="light" data-h="202" data-c="0.45" aria-pressed="false">Light cover</button>
+</div>
+<div class="stage">
+<img id="shot-dark" src="clients/foobar2000-playing-dark.webp" width="1600" height="1000" alt="Now Playing in Segno for foobar2000: The Long Red Hour on a warm terracotta ground, with the whole queue, live dancing bars and the waveform along the bottom">
+<img id="shot-light" src="clients/foobar2000-playing-light.webp" width="1600" height="1000" hidden alt="Now Playing in Segno for foobar2000: Paper Garden on a light pale ground with dark ink, the queue and the waveform">
+</div>
+<p class="note" id="look-note" role="status">Now Playing: The Long Red Hour — warm dark ground, live dancing bars and waveform seek bar.</p>
+</div></div></div>
+
+<section class="band deep pages"><div class="in" style="display:block">
+<h2>Neutral while you browse, colourful when you open an album</h2>
+<p class="lead">Overview pages follow Windows’ light or dark mode so only the covers carry colour. Open an album and its cover fills the whole page, with contrast adjusted automatically so every line stays readable.</p>
+<div class="in" style="margin-top:44px">
+<figure>
+<img class="win" src="clients/foobar2000-home.webp" width="1600" height="1000" loading="lazy" alt="Home in Segno for foobar2000: recently played and new albums on a neutral dark ground, the queue at the right, and the playing song on a coloured tile in the player bar">
+<div><h3>Home, Artists and the queue</h3><p>Recently played, new releases, Best New, DJs and earlier queues sit beside a resizable queue column. The playing song rides on a cover-coloured tile in the player bar.</p></div>
+</figure>
+<figure>
+<img class="win" src="clients/foobar2000-album.webp" width="1600" height="1000" loading="lazy" alt="An album page in Segno for foobar2000: the whole page in the cover’s colour, with Play, Shuffle, star ratings, track list and release details">
+<div><h3>Album pages in their own colour</h3><p>Stars, discs, release details, and where you left off on another device. Click a cover and it glides straight into place.</p></div>
+</figure>
+</div>
+</div></section>
+
+<section class="band raw"><div class="in">
+<h2>Built for foobar2000, without getting in its way</h2>
+<div class="three">
+<div><h3>Your output, DSPs and volume</h3><p>WASAPI, ASIO, equalisers and plugins stay foobar2000’s. Segno’s ReplayGain applies to Segno’s songs, and playback runs gaplessly.</p></div>
+<div><h3>Local music stays untouched</h3><p>Start a local file and the live Segno queue simply pauses where it is. Your own playlists and playback queue are never changed.</p></div>
+<div><h3>foobar2000’s menus, one click away</h3><p>File, Edit, View, Playback and Preferences stay in the panel’s menu beside Segno’s own entries — no extra toolbars or menu bars needed.</p></div>
+</div></div></section>
+
+<section class="band own keys-band"><div class="in">
+<div>
+<h2>Fast from the keyboard</h2>
+<p>Outside text fields, foobar2000’s own shortcuts keep working. In Now Playing, single keys steer playback, and the 200-bar waveform lets you click or jump straight to any moment in the song.</p>
+<p>The whole-queue list in Now Playing groups consecutive albums with their cover and marks the playing track with four live bars that move with the sound.</p>
+</div>
+<dl class="keys">
+<dt><kbd>Space</kbd></dt><dd>Play or pause</dd>
+<dt><kbd>N</kbd> / <kbd>P</kbd></dt><dd>Next or previous song in Now Playing</dd>
+<dt><kbd>←</kbd> / <kbd>→</kbd></dt><dd>Jump 10 seconds back or forward in Now Playing</dd>
+<dt><kbd>Ctrl</kbd> <kbd>F</kbd></dt><dd>Search the library</dd>
+<dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>N</kbd></dt><dd>Open or close Now Playing</dd>
+<dt><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Q</kbd></dt><dd>Show or hide the queue</dd>
+<dt><kbd>Alt</kbd> <kbd>←</kbd></dt><dd>Back</dd>
+</dl>
+</div></section>
+
+<section class="band get" id="get"><div class="in">
+<h2>Get Segno for foobar2000</h2>
+<!-- The download: the version and the file names change with every release. -->
+<div><p class="lead">Free and open source under the Apache License 2.0.</p><p class="go"><a class="btn full" href="https://github.com/segno-app/foobar2000-segno/releases/latest">Download from GitHub</a><a class="btn" href="https://github.com/segno-app/foobar2000-segno">Source and install guide</a></p><p class="note">Available as a guided setup that installs Columns UI and the layout for you, or as a <code>.fb2k-component</code> package for an existing foobar2000 setup.</p></div>
+<p class="need">For Windows 10 or 11 (x64), with foobar2000 2.x and Columns UI.<br><a class="src" href="index.html#install">You need a Segno server first. Set one up</a></p>
+</div></section>
+</main>
+
+<footer class="band"><div class="in"><div>
+<h2>Why Segno?</h2>
+<p class="lead">In a score, the segno marks a place to return to. “Dal segno” means: play on from the sign.</p>
+<nav aria-label="Pages"><a href="android.html">Android</a><a href="mac.html">Mac</a><a href="linux.html">Linux</a><a href="windows.html">Windows</a><a href="foobar2000.html" aria-current="page">foobar2000</a><a href="web-player.html">Web player</a><a href="server.html">Your server</a></nav>
+<nav aria-label="More"><a href="https://github.com/segno-app">GitHub</a><a href="index.html#install">Install</a><a href="#">Back to top</a></nav>
+<p style="margin-top:14px;font-size:15px">Free and open source under the Apache License 2.0.</p></div>
+<img src="icon.svg" alt="The Segno icon: an S made of level-meter bars"></div></footer>
+<script src="site.js"></script>
+<script>
+{
+  const buttons = [...document.querySelectorAll('.switch button')], root = document.documentElement.style;
+  const dark = document.getElementById('shot-dark'), light = document.getElementById('shot-light'), note = document.getElementById('look-note');
+  const notes = {
+    dark: 'Now Playing: The Long Red Hour — warm dark ground, live dancing bars and waveform seek bar.',
+    light: 'Now Playing: Paper Garden — light cover ground with dark text, keeping contrast readable everywhere.'
+  };
+  for (const b of buttons) b.addEventListener('click', () => {
+    const isLight = b.dataset.look === 'light';
+    buttons.forEach(x => x.setAttribute('aria-pressed', x === b));
+    dark.hidden = isLight;
+    light.hidden = !isLight;
+    root.setProperty('--h', b.dataset.h);
+    root.setProperty('--c', b.dataset.c);
+    note.textContent = notes[b.dataset.look];
+  });
+}
+</script>
+</body>
+</html>
