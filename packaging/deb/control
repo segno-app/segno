@@ -8,7 +8,7 @@ Recommends: rsgain
 Section: sound
 Priority: optional
 Description: small personal music server
- One Go binary with SQLite: scans a music library (or manages one with an
- inbox), serves it to the Segno apps over its own API,
+ One Go binary with SQLite: manages a music library with an
+ inbox, serves it to the Segno apps over its own API,
  transcodes to Opus with ffmpeg, renders covers with ImageMagick and
  computes loudness with rsgain. Runs as the systemd service segno.

@@ -210,10 +210,7 @@ folder in the config must be accessible to it.
    device with its user, created and last used; `sudo -u segno segno token revoke <device-id>` deletes the device and its
    token (a password change revokes every token). The web page does the
    same under Manage → Devices: create (the token is shown once), every device with its state, Revoke. The app fills in
-   its platform and version with its first request (`Segno-Device`). An app build can read the URL and
-   token from a git-ignored `segno.properties` in the app repository's root: `segno.url=…` and `segno.token=…`, optionally
-   `segno.debug.url` / `segno.debug.token` for debug builds (which fall back to the main keys); the device id comes from
-   `GET /api/v1/me`.
+   its platform and version with its first request (`Segno-Device`).
    Auto-DJ dislikes can be added in bulk from a file of album ids (one per line, `#` comments; the id is the last part
    of an album page's URL): `sudo -u segno segno autodj-dislike --user alex --station calm ids.txt`. It may run
    while the service runs (it writes only the dislikes; a parked DJ queue drops the albums at its next start), is
@@ -283,7 +280,7 @@ Without this setting nothing is lost either. While the library folder is missing
 empty, Segno starts, reports the failed scan and removes nothing (BP-SCAN-05), but no song plays, and new albums wait in
 the inbox. Once the disk is mounted they are imported; restart Segno to scan at once.
 
-### Backups (restic)
+### Backups
 
 Back up these; everything else is rebuilt (the cache):
 

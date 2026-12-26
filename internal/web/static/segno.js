@@ -123,13 +123,6 @@
   // Copy buttons: hidden without JavaScript, shown here (and again after a live swap).
   var showCopy = function () { document.querySelectorAll('[data-copy][hidden]').forEach(function (b) { b.hidden = false; }); };
   showCopy();
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-copy]');
-    if (!b) return;
-    e.preventDefault();
-    var src = document.getElementById(b.getAttribute('data-copy'));
-    if (src && navigator.clipboard) navigator.clipboard.writeText(src.textContent).then(function () { b.textContent = 'Copied'; });
-  });
   // Live parts: elements with data-live and an id are swapped in place from a fresh copy every 5 s
   // while the tab is visible: the whole page when it has its own live parts, else just the Now playing block. In
   // between, Now playing bars (data-pos/data-dur, extrapolated as in §7.1) and countdowns (data-left, ms) tick every

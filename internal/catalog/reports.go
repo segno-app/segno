@@ -325,8 +325,9 @@ type PlaylistRow struct {
 // PlaylistRows lists the playlists user can see, the last updated first.
 func (c *Catalog) PlaylistRows(ctx context.Context, user string) ([]PlaylistRow, error) {
 	rows, err := c.St.R.QueryContext(ctx, "SELECT p.id, p.name, p.comment, coalesce(us.name, ''), p.public, p.owner_id = ?, "+
-		"p.version, p.updated_at, coalesce(p.cover_id, ''), coalesce(p.gen_cover_id, ''), coalesce((SELECT g.generated FROM uploaded_covers g WHERE g.id = p.gen_cover_id), 0), (SELECT count(*) FROM playlist_songs ps WHERE ps.playlist_id = p.id), "+
-		"(SELECT coalesce(sum(s.duration_ms), 0) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id) "+
+		"p.version, p.updated_at, coalesce(p.cover_id, ''), coalesce(p.gen_cover_id, ''), coalesce((SELECT g.generated FROM uploaded_covers g WHERE g.id = p.gen_cover_id), 0), "+
+		"(SELECT count(*) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id AND s.removed_at IS NULL AND s.hidden_at IS NULL), "+
+		"(SELECT coalesce(sum(s.duration_ms), 0) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id AND s.removed_at IS NULL AND s.hidden_at IS NULL) "+
 		"FROM playlists p LEFT JOIN users us ON us.id = p.owner_id WHERE p.removed_at IS NULL AND (p.owner_id = ? OR p.public) "+
 		"ORDER BY p.updated_at DESC", user, user)
 	if err != nil {

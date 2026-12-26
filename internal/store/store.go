@@ -212,22 +212,40 @@ func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 }
 
 // Backup writes a consistent copy of the database to path with VACUUM INTO (REQ-OPS-02). Safe while the server runs.
-// The copy gets a fresh feed epoch, so after a restore every client cursor answers {op: "reset"}.
+// The copy is written to a temporary file and renamed atomically, and gets a fresh feed epoch so after a restore every
+// client cursor answers {op: "reset"}.
 func (s *Store) Backup(ctx context.Context, path string) error {
-	if _, err := s.W.ExecContext(ctx, "VACUUM INTO ?", path); err != nil {
+	tmp := path + ".tmp"
+	os.Remove(tmp)
+	if _, err := s.W.ExecContext(ctx, "VACUUM INTO ?", tmp); err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	c, err := sql.Open("sqlite", "file:"+path)
+	c, err := sql.Open("sqlite", "file:"+tmp)
 	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
-	defer c.Close()
 	if _, err = c.ExecContext(ctx, "UPDATE meta SET value = ? WHERE key = 'feed_epoch'", NewEpoch()); err != nil {
+		c.Close()
+		os.Remove(tmp)
 		return err
 	}
 	// A restored copy must never reuse a boot number of the runs after the backup (push ids, BP-PUSH-01).
-	_, err = c.ExecContext(ctx, "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1000 AS TEXT) WHERE key = 'boot'")
-	return err
+	if _, err = c.ExecContext(ctx, "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1000 AS TEXT) WHERE key = 'boot'"); err != nil {
+		c.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err = c.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err = os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 func newUUID() string {

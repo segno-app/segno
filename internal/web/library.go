@@ -132,7 +132,8 @@ func (s *Pages) webAlbums(w http.ResponseWriter, r *http.Request, u auth.User) {
 		g.Items = append(g.Items, a)
 	}
 	now := time.Now()
-	weekStart := now.AddDate(0, 0, -int((now.Weekday()+6)%7)).Truncate(24 * time.Hour)
+	monday := now.AddDate(0, 0, -int((now.Weekday()+6)%7))
+	weekStart := time.Date(monday.Year(), monday.Month(), monday.Day(), 0, 0, 0, 0, now.Location())
 	for _, a := range list {
 		switch sortBy {
 		case "added":

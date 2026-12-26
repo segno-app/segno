@@ -43,6 +43,20 @@ func TestDailyBackupPrunesOnlyDailyCopies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Atomic backup leaves no .tmp file and replaces any stale .tmp left from an interrupted run.
+	stale := filepath.Join(dir, "segno-2026-11-20.db.tmp")
+	if err := os.WriteFile(stale, []byte("partial"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := dailyBackup(ctx, st, dir, time.Date(2026, 11, 20, 4, 0, 0, 0, time.Local)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("leftover temp file %s", stale)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "segno-2026-11-20.db")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // autodj-dislike imports a file of album ids: comments and blanks skipped, idempotent, unknown ids counted.

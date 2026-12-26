@@ -84,7 +84,9 @@ This is a hobby project.
 - A behaviour change updates its owning doc in the same commit. Removing a feature removes its docs, scripts and config
   in the same commit. A superseded ADR or section is deleted, not bannered.
 - Code comments and test names cite § numbers, REQ, BP or ADR ids, never reviews, dates or people.
-- A doc over about 60 KB gets trimmed or split before more is added. Specs use a neutral voice.
+- A doc over about 60 KB gets trimmed or split before more is added; normative reference specs (`docs/api/api-v1.md`,
+  `docs/api/behaviour-rules.md`, `docs/architecture.md`) are exempt so they stay searchable in one place. Specs use a
+  neutral voice.
 - A code review also checks the docs: history notes and private names in them, and behaviour changes without their doc
   change. Before a minor release, someone who did not write the changes checks the API spec and behaviour rules against
   the code.

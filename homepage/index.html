@@ -286,7 +286,7 @@ mkdir -m 700 data</pre><button>Copy</button></div>
   ghcr.io/segno-app/segno</pre><button>Copy</button></div></div>
 <div><h3>On Debian 13</h3><p>Download the package from <a href="https://github.com/segno-app/segno/releases/latest">the releases on GitHub</a> and install it.</p>
 <div class="cmd"><pre>sudo apt install ./segno_*.deb</pre><button>Copy</button></div>
-<p>Say where your library and inbox are, two folders on the same disk. <a href="https://github.com/segno-app/segno/blob/main/docs/install.md#debian-13-package">The install guide</a> shows how to make them.</p>
+<p>Say where your library and inbox are, two folders on the same disk. <a href="https://github.com/segno-app/segno/blob/v0.43.0/docs/install.md#debian-13-package">The install guide</a> shows how to make them.</p>
 <div class="cmd"><pre>sudoedit /etc/segno/segno.toml</pre><button>Copy</button></div>
 <p>Start Segno.</p>
 <div class="cmd"><pre>sudo systemctl start segno</pre><button>Copy</button></div></div>
@@ -388,7 +388,7 @@ fly.innerHTML=art(a,'r');song();
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.a)s.a=+d.a;else if(d.dev)s.dev=d.dev;
  else if(d.r){r.own=true;move(+d.r);return}else if(b.id==='hold'){hold(!r.on);return}
- else if(b.parentElement.className==='cmd'){navigator.clipboard.writeText($('pre',b.parentElement).textContent).then(()=>b.textContent='Copied',()=>b.textContent='Select it');setTimeout(()=>b.textContent='Copy',1600);return}
+ else if(b.parentElement.className==='cmd'){if(navigator.clipboard){navigator.clipboard.writeText($('pre',b.parentElement).textContent).then(()=>b.textContent='Copied',()=>b.textContent='Select it')}else{b.textContent='Select it'}setTimeout(()=>b.textContent='Copy',1600);return}
  else return;draw()});
 for(const on of ['pointerover','focusin'])document.addEventListener(on,e=>{const d=e.target.closest('[data-a],[data-dev]')?.dataset;if(d)ahead(albums[d.a??s.a],d.dev??s.dev)});
 hold(r.on);draw();move(0,true);requestAnimationFrame(run);

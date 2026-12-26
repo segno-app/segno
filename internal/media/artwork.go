@@ -146,12 +146,18 @@ func (w *Artwork) SetUpload(ctx context.Context, kind, id string, data []byte) e
 		table = "artists"
 	}
 	return w.St.WriteSeq(ctx, func(tx *store.Tx) error {
+		var old sql.NullString
+		if err := tx.QueryRow("SELECT upload_cover_id FROM "+table+" WHERE id = ? AND removed_at IS NULL", id).Scan(&old); err != nil {
+			return err
+		}
 		var up any
+		var nextID string
 		if data != nil {
 			if err := insertCover(tx, c, w.Now()); err != nil {
 				return err
 			}
 			up = c.ID
+			nextID = c.ID
 		}
 		res, err := tx.Exec("UPDATE "+table+" SET upload_cover_id = ? WHERE id = ? AND removed_at IS NULL", up, id)
 		if err != nil {
@@ -159,6 +165,9 @@ func (w *Artwork) SetUpload(ctx context.Context, kind, id string, data []byte) e
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return sql.ErrNoRows
+		}
+		if old.String != "" && old.String != nextID {
+			w.touchOld(tx, old.String)
 		}
 		if kind == "artist" {
 			_, err := tx.Exec("UPDATE artists SET changed_seq = ? WHERE id = ?", tx.NextSeq(), id)
@@ -437,24 +446,26 @@ func (w *Artwork) assess(ctx context.Context, data []byte) (ArtQuality, error) {
 }
 
 func (w *Artwork) album(ctx context.Context) (bool, error) {
-	var id string
-	err := w.St.R.QueryRowContext(ctx, "SELECT a.id FROM albums a WHERE a.removed_at IS NULL AND a.art_state IS NULL "+
-		"ORDER BY a.created_at DESC, a.id LIMIT 1").Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+	ids, err := w.strings(ctx, "SELECT a.id FROM albums a WHERE a.removed_at IS NULL AND a.art_state IS NULL "+
+		"ORDER BY a.created_at DESC, a.id")
 	if err != nil {
 		return false, err
 	}
-	req, ok, err := w.albumRequest(ctx, id)
-	if err != nil || !ok {
-		return false, err
+	for _, id := range ids {
+		req, ok, err := w.albumRequest(ctx, id)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			continue
+		}
+		c, state, err := w.ask(ctx, "album", id, req)
+		if err != nil {
+			return true, err
+		}
+		return true, w.recordAlbum(ctx, id, c, state)
 	}
-	c, state, err := w.ask(ctx, "album", id, req)
-	if err != nil {
-		return true, err
-	}
-	return true, w.recordAlbum(ctx, id, c, state)
+	return false, nil
 }
 
 // albumRequest is what the album providers get; ok = false while the album's folder is missing (moved since the scan:

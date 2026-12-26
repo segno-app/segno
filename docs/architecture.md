@@ -6,7 +6,7 @@ contract: [api/api-v1.md](api/api-v1.md).
 
 Design goal above all: **small enough for an LLM to hold**, and proportionate: a hobby server, simplest version first
 (`AGENTS.md`). One binary, one database file, a handful of packages, few dependencies, external tools for the heavy
-media work. Target size: under ~15 000 lines of Go excluding tests.
+media work.
 
 ## ADR-01 Language: Go
 
@@ -20,8 +20,8 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
 ```
             ┌───────────────────────── segno (one Go process) ──────────────────────────┐
  clients ──►│ HTTP API (net/http) ─┬─ library reads ──┐                                  │
- (Android,  │ WebSocket push ◄─────┤  queues/leases ──┼──► SQLite (WAL, one file)        │
-  macOS)    │ admin page (html) ───┘  plays/resume ───┘        ▲                         │
+ (apps,     │ WebSocket push ◄─────┤  queues/leases ──┼──► SQLite (WAL, one file)        │
+  web)      │ admin page (html) ───┘  plays/resume ───┘        ▲                         │
             │                                                   │ commit per album (scan) │
             │ inbox / changes ───► scanner ──► tag reader ─────┤ directory               │
             │                                                   │                         │
@@ -425,7 +425,7 @@ media work. Target size: under ~15 000 lines of Go excluding tests.
   (Debian 13: ffmpeg 7.1.5, libopus 1.5.2, ImageMagick 7.1.1 with `magick`, rsgain 3.6). CI and the end-to-end tests run
   in a `debian:13` container with the same packages. The server checks the tools and their minimum versions at start
   (REQ-TOOL-01): no ffmpeg → refuse to start; no rsgain → tag gain; no ImageMagick → `original` covers only and no
-  accents; each shown on the Overview page.
+  accents or window colours; each shown on the Overview page.
 - **Package**: a `.deb` built with plain `dpkg-deb` (`scripts/build-deb.sh`, sources in `packaging/deb/`, version from
   `git describe`): `/usr/bin/segno`, `/etc/segno/segno.toml` (conffile, every key documented), `segno.service` (user
   `segno`, `RequiresMountsFor=` the default data dir, inbox and library; data_dir `/opt/segno` made by the postinst;

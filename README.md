@@ -4,7 +4,7 @@
 
 <p align="center">Your music picks up where you left it.</p>
 
-Segno is a music server you run at home, with its own apps for Android, Mac, Linux and Windows and a player in the
+Segno is a music server you run at home, with its own apps for Android, Mac, Linux, Windows and foobar2000 and a player in the
 browser. They share one queue, so the album you start on your phone carries on at your desk.
 
 <p align="center">
@@ -58,7 +58,7 @@ This keeps everything in the folder `segno`: Segno's data in `data`, your librar
 
 ### Debian 13
 
-Download the package for your computer (`amd64` for x86-64, `arm64` for ARM) from the [latest release](../../releases/latest), then:
+Download the package for your computer (`amd64` for x86-64, `arm64` for ARM) from the [latest release](https://github.com/segno-app/segno/releases/latest), then:
 
 ```sh
 sudo apt install ./segno_*.deb
@@ -91,6 +91,7 @@ says how to do that safely, and how to report a security problem.
 | [Segno for Mac](https://github.com/segno-app/segno-desktop) | macOS 26 on Apple silicon |
 | [Segno for Linux](https://github.com/segno-app/segno-desktop) | Ubuntu 26.04 with GNOME |
 | [Segno for Windows](https://github.com/segno-app/segno-desktop) | Windows 10 22H2 or Windows 11 |
+| [Segno for foobar2000](https://github.com/segno-app/foobar2000-segno) | foobar2000 2.x (x64) on Windows 10 1809 or Windows 11 |
 
 The web player has short gaps between songs; the apps have none.
 

@@ -2,6 +2,7 @@ package playback
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"sort"
 
@@ -23,12 +24,21 @@ func (s *Service) loadSongs(ctx context.Context, user string, in CommandInput) (
 	case in.AlbumID != "":
 		a, songs, err := s.Cat.Album(ctx, user, in.AlbumID, true)
 		if err != nil {
-			return nil, "", nil, ErrNotFound
+			if errors.Is(err, catalog.ErrNotFound) {
+				return nil, "", nil, ErrNotFound
+			}
+			return nil, "", nil, err
 		}
 		return songIDs(songs), a.Name, nil, nil
 	case in.PlaylistID != "":
 		p, _, err := s.Cat.Playlist(ctx, user, in.PlaylistID, false)
-		if err != nil || p.SongIDs == nil {
+		if err != nil {
+			if errors.Is(err, catalog.ErrNotFound) {
+				return nil, "", nil, ErrNotFound
+			}
+			return nil, "", nil, err
+		}
+		if p.SongIDs == nil {
 			return nil, "", nil, ErrNotFound
 		}
 		return append([]string{}, (*p.SongIDs)...), p.Name, nil, nil
@@ -55,7 +65,10 @@ func songIDs(songs []*catalog.Song) []string {
 func (s *Service) artistSongs(ctx context.Context, user string, in CommandInput) ([]string, string, []int64, error) {
 	name, albums, err := s.Cat.ArtistPlayAlbums(ctx, user, in.ArtistID)
 	if err != nil {
-		return nil, "", nil, ErrNotFound
+		if errors.Is(err, catalog.ErrNotFound) {
+			return nil, "", nil, ErrNotFound
+		}
+		return nil, "", nil, err
 	}
 	order := in.Order
 	if order == "" {

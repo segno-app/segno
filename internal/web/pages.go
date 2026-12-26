@@ -158,10 +158,10 @@ func (s *Pages) adminLogin(w http.ResponseWriter, r *http.Request) {
 	if end == nil {
 		return
 	}
-	auth.ReadSignIn(w, r)
-	next := nextPage(r.PostFormValue("next"))
 	failed := false
 	defer func() { end(failed) }()
+	auth.ReadSignIn(w, r)
+	next := nextPage(r.PostFormValue("next"))
 	token, u, _, err := s.Auth.LoginWeb(r.Context(), r.PostFormValue("username"), r.PostFormValue("password"), webSession)
 	if err != nil {
 		if errors.Is(err, auth.ErrBadCredentials) {
@@ -213,11 +213,11 @@ func (s *Pages) adminSetup(w http.ResponseWriter, r *http.Request) {
 	if end == nil {
 		return
 	}
+	failed := false
+	defer func() { end(failed) }()
 	auth.ReadSignIn(w, r)
 	name, pw := r.PostFormValue("username"), r.PostFormValue("password")
 	data["User"] = name
-	failed := false
-	defer func() { end(failed) }()
 	err := errPasswordMismatch
 	if pw == r.PostFormValue("password2") {
 		err = s.Auth.CreateFirstAdmin(r.Context(), name, pw)
