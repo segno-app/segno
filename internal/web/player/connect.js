@@ -1,5 +1,5 @@
 // Segno Connect v2 browser player: simple Spotify-style single-step Play/Transfer/Pause,
-// latest-wins PATCH /live/playback + 30 s heartbeats, and song-end POST /plays.
+// latest-wins PATCH /live/playback + 30 s heartbeats, and durable song-end POST /plays.
 
 import { ApiError } from './api.js'
 
@@ -8,6 +8,9 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
       const r = (crypto.getRandomValues(new Uint8Array(1))[0] & 15)
       return (c === 'x' ? r : (r & 3) | 8).toString(16)
     }))
+
+const storeGet = (key) => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } }
+const storeSet = (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)) } catch {} }
 
 export class Connect {
   constructor({ api, engine, deviceId }) {
@@ -20,11 +23,17 @@ export class Connect {
     this.queue = null
     this.entries = []
     this.index = 0
+    this.playingEntryId = ''
     this.playInstanceId = ''
     this.songs = new Map()
     this.turn = 0
     this.failures = 0
     this.lastWrite = 0
+    this.pendingPatches = 0
+    this.writes = Promise.resolve()
+    this.playsKey = `segno.pendingPlays.${deviceId || 'web'}`
+    this.pendingPlays = storeGet(this.playsKey)
+    this.flushingPlays = false
     this.listeners = {}
     engine.onended = () => this.ended()
     engine.onplaying = () => this.emit('change')
@@ -81,8 +90,9 @@ export class Connect {
     } else {
       this.applyLive(live)
     }
+    this.flushPlays()
     this.connect()
-    addEventListener('online', () => this.reconnect())
+    addEventListener('online', () => { this.reconnect(); this.flushPlays() })
     document.addEventListener('visibilitychange', () => document.hidden || this.reconnect())
     addEventListener('pagehide', () => this.quit())
   }
@@ -115,14 +125,16 @@ export class Connect {
   }
 
   quit() {
-    if (this.closed) return
+    if (this.closed) return this.writes
     this.closed = true
     clearTimeout(this.retry)
     if (this.active) {
-      this.api.request('POST', '/live/command', { action: 'pause' }, {}, { keepalive: true }).catch(() => {})
+      this.writes = this.writes.then(() =>
+        this.api.request('POST', '/live/command', { action: 'pause' }, {}, { keepalive: true }).catch(() => {}))
       this.halt()
     }
     this.socket?.close(4000, 'quit')
+    return this.writes
   }
 
   event({ id: eventId, type, data }) {
@@ -130,6 +142,7 @@ export class Connect {
     switch (type) {
       case 'hello':
         this.wait = 0
+        this.flushPlays()
         if (!data.resumed) this.emit('library')
         break
       case 'resync':
@@ -158,12 +171,24 @@ export class Connect {
   async applyLive(live) {
     if (!live || live.liveRevision < this.maxRev) return
     this.maxRev = live.liveRevision
+
+    // Capture previous playback identity BEFORE overwriting this.queue / this.entries.
+    const prevQueueId = this.queue?.id || ''
+    const prevEntryId = this.playingEntryId
+    const wasHere = this.here
+
     const q = live.queue
     if (q && q.entries) {
       this.queue = q
       this.entries = q.entries
     } else if (q && this.queue?.id === q.id) {
       this.queue = { ...this.queue, ...q, entries: this.entries, items: this.queue.items, albumIds: this.queue.albumIds }
+    } else if (q) {
+      this.queue = q
+      this.entries = []
+    } else {
+      this.queue = null
+      this.entries = []
     }
     this.live = { ...live, queue: q && this.queue?.id === q.id ? this.queue : q }
     this.liveAt = performance.now()
@@ -177,21 +202,27 @@ export class Connect {
       if (!this.queue || this.queue.id !== q.id || this.queue.itemsVersion < q.itemsVersion || !this.entries.length) {
         const full = await this.api.get(`/queues/${encodeURIComponent(q.id)}`).catch(() => null)
         if (!full || !full.entries) return
+        if (live.liveRevision < this.maxRev) return
         this.queue = full
         this.entries = full.entries
         this.live = { ...this.live, queue: full }
       }
       const pb = q.playback
-      if (this.here && this.queue.id === q.id) {
-        const curEntry = this.entries[this.index]
-        if (!curEntry) this.playIndex(pb.index, pb.positionMs, pb.playInstanceId)
+      if (wasHere && prevQueueId === q.id) {
+        const relocated = prevEntryId ? this.entries.findIndex((e) => e.entryId === prevEntryId) : -1
+        if (relocated < 0 || (this.pendingPatches === 0 && pb.entryId && pb.entryId !== prevEntryId)) {
+          this.playIndex(pb.index, pb.positionMs, pb.playInstanceId)
+        } else {
+          this.index = relocated
+        }
       } else {
         this.active = true
         this.lastWrite = performance.now()
         this.playIndex(pb.index, pb.positionMs, pb.playInstanceId)
       }
-    } else if (this.here) {
-      this.halt(q?.state || 'paused')
+    } else if (wasHere) {
+      // Stop local audio only; preserve the incoming authoritative live.activePlayer.
+      this.stopLocal()
     }
     this.emit('change')
   }
@@ -264,12 +295,12 @@ export class Connect {
       }
       case 'seek':
         this.engine.seek(ctrl.positionMs)
-        this.patchPlayback(false)
+        this.patchPlayback(false, ctrl.positionMs)
         this.emit('change')
         break
       case 'jump': {
-        const i = this.entries.findIndex((e) => e.entryId === ctrl.entryId)
-        if (i >= 0) this.playIndex(i, ctrl.positionMs || 0, (i === this.index && (ctrl.positionMs || 0) > 0) ? this.playInstanceId : uuid(), true)
+        const i = ctrl.entryId ? this.entries.findIndex((e) => e.entryId === ctrl.entryId) : ctrl.index
+        if (i >= 0 && i < this.entries.length) this.playIndex(i, ctrl.positionMs || 0, (i === this.index && (ctrl.positionMs || 0) > 0) ? this.playInstanceId : uuid(), true)
         break
       }
     }
@@ -280,8 +311,9 @@ export class Connect {
     const entry = this.entries[index]
     if (!entry) return
     this.index = index
+    this.playingEntryId = entry.entryId
     this.playInstanceId = playInstanceId || uuid()
-    if (sendPatch) this.patchPlayback(false)
+    if (sendPatch) this.patchPlayback(false, positionMs)
     try {
       await this.need([entry.songId])
     } catch (e) {
@@ -319,9 +351,12 @@ export class Connect {
     if (!this.here) return
     const cur = this.entries[this.index]
     if (cur && this.playInstanceId) {
-      this.api.post('/plays', {
-        plays: [{ playInstanceId: this.playInstanceId, songId: cur.songId, queueId: this.queue.id, playedAt: new Date().toISOString() }],
-      }).catch(() => {})
+      this.enqueuePlay({
+        playInstanceId: this.playInstanceId,
+        songId: cur.songId,
+        queueId: this.queue.id,
+        playedAt: new Date().toISOString(),
+      })
     }
     if (this.queue.repeat === 'one') return this.playIndex(this.index, 0, uuid(), true)
     const next = this.index + 1 < this.entries.length ? this.index + 1 : (this.queue.repeat === 'all' ? 0 : -1)
@@ -330,10 +365,44 @@ export class Connect {
     this.halt('stopped')
   }
 
-  halt(state = 'paused') {
+  enqueuePlay(play) {
+    if (!this.pendingPlays.some((p) => p.playInstanceId === play.playInstanceId)) {
+      this.pendingPlays.push(play)
+      storeSet(this.playsKey, this.pendingPlays)
+    }
+    this.flushPlays()
+  }
+
+  async flushPlays() {
+    if (this.flushingPlays || !this.pendingPlays.length) return
+    this.flushingPlays = true
+    try {
+      while (this.pendingPlays.length) {
+        const batch = this.pendingPlays.slice(0, 100)
+        const res = await this.api.post('/plays', { plays: batch })
+        const accepted = new Set(res?.accepted || [])
+        if (!accepted.size) break
+        const before = this.pendingPlays.length
+        this.pendingPlays = this.pendingPlays.filter((p) => !accepted.has(p.playInstanceId))
+        storeSet(this.playsKey, this.pendingPlays)
+        if (this.pendingPlays.length === before) break
+      }
+    } catch {
+      // Retain unacknowledged plays in storage for retry on reconnect.
+    } finally {
+      this.flushingPlays = false
+    }
+  }
+
+  stopLocal() {
     this.active = false
+    this.playingEntryId = ''
     this.turn++
     this.engine.stop()
+  }
+
+  halt(state = 'paused') {
+    this.stopLocal()
     if (this.live?.queue && state) {
       this.live = { ...this.live, activePlayer: null, queue: { ...this.live.queue, state } }
     }
@@ -345,27 +414,42 @@ export class Connect {
     if (performance.now() - this.lastWrite >= 30000) this.patchPlayback(false)
   }
 
-  async patchPlayback(finished) {
-    if (!this.here || !this.queue) return
+  patchPlayback(finished, posOverride = null) {
+    if (!this.here || !this.queue) return Promise.resolve()
     this.lastWrite = performance.now()
     const entry = this.entries[this.index]
-    try {
-      const ack = await this.api.request('PATCH', '/live/playback', {
-        queueId: this.queue.id,
-        entryId: entry?.entryId,
-        songId: entry?.songId,
-        index: this.index,
-        positionMs: Math.round(this.engine.positionMs),
-        playInstanceId: this.playInstanceId,
-        finished,
-      })
-      if (ack?.itemsVersion > this.queue.itemsVersion) {
-        const full = await this.api.get(`/queues/${encodeURIComponent(this.queue.id)}`).catch(() => null)
-        if (full?.entries) { this.queue = full; this.entries = full.entries }
-      }
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'not_active') this.halt()
+    const payload = {
+      queueId: this.queue.id,
+      entryId: entry?.entryId,
+      songId: entry?.songId,
+      index: this.index,
+      positionMs: Math.round(posOverride !== null ? posOverride : this.engine.positionMs),
+      playInstanceId: this.playInstanceId,
+      finished,
     }
+    this.pendingPatches++
+    const p = this.writes.then(async () => {
+      try {
+        const ack = await this.api.request('PATCH', '/live/playback', payload)
+        if (ack?.itemsVersion > this.queue?.itemsVersion) {
+          const full = await this.api.get(`/queues/${encodeURIComponent(payload.queueId)}`).catch(() => null)
+          if (full?.entries && this.queue?.id === full.id) {
+            this.queue = full
+            this.entries = full.entries
+            if (this.playingEntryId) {
+              const relocated = this.entries.findIndex((e) => e.entryId === this.playingEntryId)
+              if (relocated >= 0) this.index = relocated
+            }
+          }
+        }
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'not_active') this.halt()
+      } finally {
+        this.pendingPatches = Math.max(0, this.pendingPatches - 1)
+      }
+    })
+    this.writes = p
+    return p
   }
 
   problem(e) {
@@ -399,6 +483,5 @@ export class Connect {
       const { items } = await this.api.get('/songs?ids=' + missing.slice(i, i + 100).map(encodeURIComponent).join(','))
       for (const song of items) this.songs.set(song.id, song)
     }
-    return this.songs
   }
 }

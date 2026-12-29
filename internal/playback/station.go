@@ -129,9 +129,11 @@ func (s *Service) switchStation(ctx context.Context, user, device string, st *St
 		}
 		if !p.fresh && p.last && len(add) > 0 {
 			if start := pruneStart(albumIDs(ctx, tx, p.items), p.idx); start > 0 {
-				p.items, p.idx = p.items[start:], p.idx-start
+				p.items, p.entryIDs, p.idx = p.items[start:], p.entryIDs[start:], p.idx-start
 			}
-			p.items, p.dropped = append(append([]string{}, p.items...), add...), true
+			p.items = append(append([]string{}, p.items...), add...)
+			p.entryIDs = append(append([]string{}, p.entryIDs...), makeEntryIDs(len(add))...)
+			p.dropped = true
 		} else if !p.fresh && p.last && add == nil {
 			return errNeedRefill
 		}
@@ -142,14 +144,17 @@ func (s *Service) switchStation(ctx context.Context, user, device string, st *St
 		if p.changed() {
 			read := r.version
 			if p.fresh {
-				p.items, p.idx, p.pos, p.moved = picked, 0, 0, true
+				p.items, p.entryIDs, p.idx, p.pos, p.moved = picked, makeEntryIDs(len(picked)), 0, 0, true
 			}
 			if p.moved || p.restart {
 				r.pos, r.posAt = p.pos, now
 				r.rotatePlayInstance()
 			}
-			r.items, r.entryIDs, r.idx, r.finished, r.ranks = p.items, makeEntryIDs(len(p.items)), p.idx, false, nil
-			r.itemsVersion++
+			if p.fresh || p.dropped {
+				r.items, r.entryIDs, r.ranks = p.items, p.entryIDs, nil
+				r.itemsVersion++
+			}
+			r.idx, r.finished = p.idx, false
 			r.byDevice(device, now)
 			if err := save(tx, r, read); err != nil {
 				return err

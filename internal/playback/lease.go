@@ -117,6 +117,9 @@ func (s *Service) activate(ctx context.Context, tx *sql.Tx, r *row, device, acti
 	if activationKind != "transfer" {
 		activationKind = "play"
 	}
+	if r.state != "playing" {
+		r.posAt = now
+	}
 	r.leaseID = sql.NullString{String: "ap", Valid: true}
 	r.leaseDev = sql.NullString{String: device, Valid: true}
 	r.leaseGranted = sql.NullInt64{Int64: now, Valid: true}

@@ -38,9 +38,11 @@ type PlaysResult struct {
 func parseTime(v string) (time.Time, error) { return time.Parse(time.RFC3339Nano, v) }
 
 // UploadPlays records song-end completed plays idempotently by (user_id, play_instance_id).
+// If a client sends more than MaxPlaysPerUpload plays in one batch, the server processes the
+// first MaxPlaysPerUpload plays and returns their IDs in accepted so large outboxes drain cleanly.
 func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []PlayInput) (*PlaysResult, error) {
 	if len(plays) > MaxPlaysPerUpload {
-		return nil, ErrTooManyPlays
+		plays = plays[:MaxPlaysPerUpload]
 	}
 	order := make([]int, len(plays))
 	when := make([]time.Time, len(plays))
@@ -55,6 +57,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 	var gone []deletedPoint
 	type finishedItem struct {
 		queueID, songID, album string
+		playedAt               int64
 	}
 	var finished []finishedItem
 
@@ -99,7 +102,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 				}
 				fresh[album][rowid] = true
 				if p.QueueID != "" {
-					finished = append(finished, finishedItem{queueID: p.QueueID, songID: p.SongID, album: album})
+					finished = append(finished, finishedItem{queueID: p.QueueID, songID: p.SongID, album: album, playedAt: at.UnixMilli()})
 				}
 			}
 		}
@@ -151,7 +154,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 	}
 	s.publishGone(gone)
 	for _, f := range finished {
-		s.updateAlbumResume(bg, user, device, f.queueID, f.songID, f.album)
+		s.updateAlbumResume(bg, user, device, f.queueID, f.songID, f.album, f.playedAt)
 	}
 	return res, nil
 }

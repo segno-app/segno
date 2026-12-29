@@ -199,6 +199,9 @@ func (s *Service) cmdPlay(ctx context.Context, user, device string, in CommandIn
 
 func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandResponse, int, error) {
 	var resp *CommandResponse
+	var pausedQueue string
+	var pausedIdx int
+	var pausedPos, pausedAt int64
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
 		if err != nil {
@@ -219,8 +222,12 @@ func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandRe
 		}
 		ev.live(user, false)
 		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, false)}
+		pausedQueue, pausedIdx, pausedPos, pausedAt = r.id, r.idx, r.pos, now
 		return nil
 	})
+	if err == nil && pausedQueue != "" {
+		s.savePauseResume(context.WithoutCancel(ctx), user, device, pausedQueue, pausedIdx, pausedPos, pausedAt)
+	}
 	return resp, http.StatusOK, err
 }
 
@@ -237,10 +244,18 @@ func (s *Service) cmdTransfer(ctx context.Context, user, device string, in Comma
 		if len(r.items) == 0 {
 			return &ErrCode{Status: 400, Code: "empty_queue", Title: "The queue is empty"}
 		}
-		if !canPlay(ctx, tx, in.ToDeviceID) {
+		var owner string
+		var cp bool
+		if err := tx.QueryRowContext(ctx, "SELECT user_id, can_play FROM devices WHERE id = ? AND token_hash IS NOT NULL", in.ToDeviceID).
+			Scan(&owner, &cp); errors.Is(err, sql.ErrNoRows) || (err == nil && owner != user) {
+			return &ErrBadParam{"toDeviceId", "unknown device"}
+		} else if err != nil {
+			return err
+		}
+		if !cp {
 			return &ErrCode{Status: 400, Code: "cannot_play", Title: "Device cannot play audio"}
 		}
-		if !s.present(in.ToDeviceID) {
+		if in.ToDeviceID != device && !s.present(in.ToDeviceID) {
 			return &ErrCode{Status: 409, Code: "device_offline", Title: "Device is offline", Devices: s.devices(ctx, tx, user, r.holder())}
 		}
 		read := r.version
@@ -277,9 +292,11 @@ func (s *Service) cmdClaim(ctx context.Context, user, device string, in CommandI
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		var r *row
 		var err error
+		matchedQueue := true
 		if in.QueueID != "" {
 			r, err = load(ctx, tx, user, in.QueueID)
 			if errors.Is(err, ErrNotFound) {
+				matchedQueue = false
 				r, err = liveRow(ctx, tx, user)
 			}
 		} else {
@@ -292,24 +309,39 @@ func (s *Service) cmdClaim(ctx context.Context, user, device string, in CommandI
 			return errNoLive
 		}
 		read := r.version
-		// Adopt the mobile's offline cursor if that entry/song still exists in the queue.
-		if in.EntryID != "" {
-			if idx := r.entryIndex(in.EntryID); idx >= 0 {
-				r.idx = idx
-			}
-		} else if in.SongID != nil && *in.SongID != "" {
-			for i, sid := range r.items {
-				if sid == *in.SongID {
-					r.idx = i
-					break
+		// Adopt the mobile's offline cursor/position/playInstanceId ONLY when the claimed queue
+		// and entry/song still exist on the server; otherwise keep the fallback queue's consistent cursor.
+		matchedCursor := false
+		if matchedQueue {
+			switch {
+			case in.EntryID != "":
+				if idx := r.entryIndex(in.EntryID); idx >= 0 && (in.SongID == nil || *in.SongID == "" || r.items[idx] == *in.SongID) {
+					r.idx = idx
+					matchedCursor = true
 				}
+			case in.SongID != nil && *in.SongID != "":
+				for i, sid := range r.items {
+					if sid == *in.SongID {
+						r.idx = i
+						matchedCursor = true
+						break
+					}
+				}
+			default:
+				matchedCursor = true
 			}
 		}
-		if in.PositionMs != nil {
-			r.pos = clampPos(ctx, tx, r.currentSong(), *in.PositionMs)
-		}
-		if in.PlayInstanceID != "" {
-			r.playInstanceID = sql.NullString{String: in.PlayInstanceID, Valid: true}
+		if matchedCursor {
+			if in.PositionMs != nil {
+				r.pos = clampPos(ctx, tx, r.currentSong(), *in.PositionMs)
+			}
+			if in.PlayInstanceID != "" {
+				r.playInstanceID = sql.NullString{String: in.PlayInstanceID, Valid: true}
+			}
+			r.finished = false
+		} else if r.finished {
+			r.idx, r.pos, r.finished = 0, 0, false
+			r.rotatePlayInstance()
 		}
 		r.posAt = now
 		if err := s.activate(ctx, tx, r, device, "play", now, ev); err != nil {
@@ -649,6 +681,10 @@ func (s *Service) switchIn(ctx context.Context, tx *sql.Tx, user, device string,
 		r.idx, r.pos, r.posAt, r.finished = *in.Index, 0, now, false
 		r.rotatePlayInstance()
 		changedPos = true
+	} else if r.finished && len(r.items) > 0 {
+		r.idx, r.pos, r.posAt, r.finished = 0, 0, now, false
+		r.rotatePlayInstance()
+		changedPos = true
 	}
 	if in.PositionMs != nil {
 		r.pos, r.posAt = clampPos(ctx, tx, r.currentSong(), *in.PositionMs), now
@@ -815,54 +851,39 @@ func (s *Service) cmdEditInsert(ctx context.Context, user, device string, in Com
 	if in.SongID == nil || *in.SongID == "" {
 		return nil, 0, &ErrBadParam{"songId", "required for edit_insert"}
 	}
-	var resp *CommandResponse
-	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
-		r, err := liveFor(ctx, tx, user)
-		if err != nil {
-			return err
-		}
+	resp, err := s.editWith(ctx, user, device, "edit_insert", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
-			return s.conflict(ctx, tx, r, device)
+			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
 		if err := checkItems(ctx, tx, []string{*in.SongID}); err != nil {
-			return err
+			return nil, nil, nil, 0, false, false, err
 		}
 		if len(r.items)+1 > MaxItems {
-			return ErrTooManyItems
+			return nil, nil, nil, 0, false, false, ErrTooManyItems
 		}
 		at := len(r.items)
 		if in.AfterEntryID != nil && *in.AfterEntryID != "" {
 			idx := r.entryIndex(*in.AfterEntryID)
 			if idx < 0 {
-				return &ErrConflict{Code: "index_mismatch", Current: s.render(ctx, tx, r, device, true)}
+				return nil, nil, nil, 0, false, false, errMismatch
 			}
 			at = idx + 1
 		}
-		read := r.version
-		r.items = slices.Insert(r.items, at, *in.SongID)
-		r.entryIDs = slices.Insert(r.entryIDs, at, newEntryID())
+		items := slices.Insert(append([]string{}, r.items...), at, *in.SongID)
+		eids := slices.Insert(append([]string{}, r.entryIDs...), at, newEntryID())
+		var ranks []int64
 		if r.ranks != nil {
-			nextRank := int64(len(r.items))
+			nextRank := int64(len(items))
 			for _, rk := range r.ranks {
 				nextRank = max(nextRank, rk+1)
 			}
-			r.ranks = slices.Insert(r.ranks, at, nextRank)
+			ranks = slices.Insert(append([]int64{}, r.ranks...), at, nextRank)
 		}
-		if len(r.items) > 1 && at <= r.idx {
-			r.idx++
+		cur := r.idx
+		if len(items) > 1 && at <= cur {
+			cur++
 		}
-		r.finished = false
-		r.itemsVersion++
-		r.byDevice(device, now)
-		if err := save(tx, r, read); err != nil {
-			return err
-		}
-		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
-			return err
-		}
-		ev.live(user, true)
-		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, true)}
-		return nil
+		return items, eids, ranks, cur, false, true, nil
 	})
 	return resp, http.StatusOK, err
 }
@@ -871,49 +892,29 @@ func (s *Service) cmdEditRemove(ctx context.Context, user, device string, in Com
 	if in.EntryID == "" {
 		return nil, 0, &ErrBadParam{"entryId", "required for edit_remove"}
 	}
-	var resp *CommandResponse
-	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
-		r, err := liveFor(ctx, tx, user)
-		if err != nil {
-			return err
-		}
+	resp, err := s.editWith(ctx, user, device, "edit_remove", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
-			return s.conflict(ctx, tx, r, device)
+			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
 		at := r.entryIndex(in.EntryID)
 		if at < 0 {
-			return &ErrConflict{Code: "index_mismatch", Current: s.render(ctx, tx, r, device, true)}
+			return nil, nil, nil, 0, false, false, errMismatch
 		}
-		read := r.version
-		r.items = slices.Delete(r.items, at, at+1)
-		r.entryIDs = slices.Delete(r.entryIDs, at, at+1)
+		items := slices.Delete(append([]string{}, r.items...), at, at+1)
+		eids := slices.Delete(append([]string{}, r.entryIDs...), at, at+1)
+		var ranks []int64
 		if r.ranks != nil {
-			r.ranks = slices.Delete(r.ranks, at, at+1)
+			ranks = slices.Delete(append([]int64{}, r.ranks...), at, at+1)
 		}
-		if at == r.idx {
-			r.idx = min(at, max(len(r.items)-1, 0))
-			r.pos, r.posAt = 0, now
-			if len(r.items) == 0 {
-				r.state = "stopped"
-				r.clearLease()
-				r.playInstanceID = sql.NullString{}
-			} else {
-				r.rotatePlayInstance()
-			}
-		} else if at < r.idx {
-			r.idx--
+		cur := r.idx
+		curGone := false
+		if at == cur {
+			cur = min(at, max(len(items)-1, 0))
+			curGone = true
+		} else if at < cur {
+			cur--
 		}
-		r.itemsVersion++
-		r.byDevice(device, now)
-		if err := save(tx, r, read); err != nil {
-			return err
-		}
-		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
-			return err
-		}
-		ev.live(user, true)
-		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, true)}
-		return nil
+		return items, eids, ranks, cur, curGone, true, nil
 	})
 	return resp, http.StatusOK, err
 }
@@ -922,50 +923,37 @@ func (s *Service) cmdEditMove(ctx context.Context, user, device string, in Comma
 	if in.EntryID == "" || in.ToIndex == nil {
 		return nil, 0, &ErrBadParam{"entryId", "entryId and toIndex required for edit_move"}
 	}
-	var resp *CommandResponse
-	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
-		r, err := liveFor(ctx, tx, user)
-		if err != nil {
-			return err
-		}
+	resp, err := s.editWith(ctx, user, device, "edit_move", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
-			return s.conflict(ctx, tx, r, device)
+			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
 		from := r.entryIndex(in.EntryID)
 		to := *in.ToIndex
 		if from < 0 || to < 0 || to >= len(r.items) {
-			return &ErrConflict{Code: "index_mismatch", Current: s.render(ctx, tx, r, device, true)}
+			return nil, nil, nil, 0, false, false, errMismatch
 		}
-		if from != to {
-			read := r.version
-			song := r.items[from]
-			eid := r.entryIDs[from]
-			r.items = slices.Insert(slices.Delete(r.items, from, from+1), to, song)
-			r.entryIDs = slices.Insert(slices.Delete(r.entryIDs, from, from+1), to, eid)
-			if r.ranks != nil {
-				rk := r.ranks[from]
-				r.ranks = slices.Insert(slices.Delete(r.ranks, from, from+1), to, rk)
-			}
-			switch {
-			case r.idx == from:
-				r.idx = to
-			case from < r.idx && to >= r.idx:
-				r.idx--
-			case from > r.idx && to <= r.idx:
-				r.idx++
-			}
-			r.itemsVersion++
-			r.byDevice(device, now)
-			if err := save(tx, r, read); err != nil {
-				return err
-			}
-			if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
-				return err
-			}
-			ev.live(user, true)
+		if from == to {
+			return r.items, r.entryIDs, r.ranks, r.idx, false, false, nil
 		}
-		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, true)}
-		return nil
+		song := r.items[from]
+		eid := r.entryIDs[from]
+		items := slices.Insert(slices.Delete(append([]string{}, r.items...), from, from+1), to, song)
+		eids := slices.Insert(slices.Delete(append([]string{}, r.entryIDs...), from, from+1), to, eid)
+		var ranks []int64
+		if r.ranks != nil {
+			rk := r.ranks[from]
+			ranks = slices.Insert(slices.Delete(append([]int64{}, r.ranks...), from, from+1), to, rk)
+		}
+		cur := r.idx
+		switch {
+		case cur == from:
+			cur = to
+		case from < cur && to >= cur:
+			cur--
+		case from > cur && to <= cur:
+			cur++
+		}
+		return items, eids, ranks, cur, false, true, nil
 	})
 	return resp, http.StatusOK, err
 }

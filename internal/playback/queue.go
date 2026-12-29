@@ -296,7 +296,7 @@ func (r *row) ensureEntries() {
 		r.entryIDs = ids
 	}
 	if len(r.items) > 0 && (!r.playInstanceID.Valid || r.playInstanceID.String == "") {
-		r.playInstanceID = sql.NullString{String: newUUID(), Valid: true}
+		r.playInstanceID = sql.NullString{String: fmt.Sprintf("pi_%s_%d", r.id, r.idx), Valid: true}
 	}
 }
 

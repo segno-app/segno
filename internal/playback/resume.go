@@ -122,10 +122,14 @@ func (s *Service) GetResume(ctx context.Context, user, album string) (*ResumePoi
 	return p, err
 }
 
-// putResume writes the user's point of the album at song (its index in the album) and pos: last writer wins by
-// receipt. Without create only an existing point is updated (a visit that has not started yet starts none,
-// BP-CONN-22) and an absent one gives (nil, nil).
-func (s *Service) putResume(ctx context.Context, user, device, album, song string, idx int, pos int64, create bool) (*ResumePoint, error) {
+// putResume writes the user's point of the album at song (its index in the album) and pos.
+// When at > 0, an existing newer bookmark (updated_at > at) is preserved so stale offline
+// uploads cannot regress Continue Listening. Without create, only an existing point is updated.
+func (s *Service) putResume(ctx context.Context, user, device, album, song string, idx int, pos, at int64, create bool) (*ResumePoint, error) {
+	if at <= 0 {
+		at = s.Now().UnixMilli()
+	}
+	updated := false
 	err := s.St.WriteSeq(ctx, func(tx *store.Tx) error {
 		if !create {
 			var n int
@@ -135,16 +139,22 @@ func (s *Service) putResume(ctx context.Context, user, device, album, song strin
 				return errNoPoint
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO resume_points(user_id, kind, target_id, song_id, idx, position_ms, "+
+		res, err := tx.ExecContext(ctx, "INSERT INTO resume_points(user_id, kind, target_id, song_id, idx, position_ms, "+
 			"updated_at, updated_by) VALUES(?, 'album', ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, kind, target_id) DO UPDATE SET "+
 			"song_id = excluded.song_id, idx = excluded.idx, position_ms = excluded.position_ms, "+
-			"updated_at = max(excluded.updated_at, resume_points.updated_at + 1), updated_by = excluded.updated_by",
-			user, album, song, idx, max(pos, 0), s.Now().UnixMilli(), device); err != nil {
+			"updated_at = excluded.updated_at, updated_by = excluded.updated_by "+
+			"WHERE excluded.updated_at >= resume_points.updated_at",
+			user, album, song, idx, max(pos, 0), at, device)
+		if err != nil {
 			return err
 		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return errNoPoint
+		}
+		updated = true
 		return logResume(tx, user, album)
 	})
-	if errors.Is(err, errNoPoint) {
+	if errors.Is(err, errNoPoint) || !updated {
 		return nil, nil
 	}
 	if err != nil {
@@ -194,12 +204,12 @@ func deletePoints(tx *store.Tx, cond string, args ...any) ([]deletedPoint, error
 	return list, nil
 }
 
-// dropResume deletes the user's point of the album, if any, and sends resume.deleted (BP-CONN-28 rule 4).
-func (s *Service) dropResume(ctx context.Context, user, album string) {
+// dropResumeBefore deletes the user's point of the album if its updated_at <= at, and sends resume.deleted.
+func (s *Service) dropResumeBefore(ctx context.Context, user, album string, at int64) {
 	var gone []deletedPoint
 	err := s.St.WriteSeq(ctx, func(tx *store.Tx) error {
 		var err error
-		gone, err = deletePoints(tx, "user_id = ? AND kind = 'album' AND target_id = ?", user, album)
+		gone, err = deletePoints(tx, "user_id = ? AND kind = 'album' AND target_id = ? AND updated_at <= ?", user, album, at)
 		return err
 	})
 	if err != nil {
@@ -419,8 +429,35 @@ func markStarted(tx *store.Tx, user, album string, at int64) error {
 	return nil
 }
 
+// savePauseResume updates an existing whole-album resume point with the settled pause cursor.
+func (s *Service) savePauseResume(ctx context.Context, user, device, queueID string, idx int, pos, at int64) {
+	if s.Cat == nil || queueID == "" {
+		return
+	}
+	r, err := load(ctx, s.St.R, user, queueID)
+	if err != nil || len(r.items) == 0 || idx < 0 || idx >= len(r.items) {
+		return
+	}
+	r.idx = idx
+	album := runAlbum(ctx, s.St.R, r)
+	if album == "" {
+		return
+	}
+	song := r.items[idx]
+	_, order, err := s.albumOrder(ctx, user, album, true)
+	if err != nil {
+		return
+	}
+	for i, id := range order {
+		if id == song {
+			_, _ = s.putResume(ctx, user, device, album, song, i, pos, at, false)
+			return
+		}
+	}
+}
+
 // updateAlbumResume updates or clears the album resume point after a track finishes in queueID.
-func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, finishedSong, album string) {
+func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, finishedSong, album string, playedAt int64) {
 	if s.Cat == nil || queueID == "" || album == "" {
 		return
 	}
@@ -447,7 +484,7 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	}
 	nextSong := nextOfAlbum(r.items, albums, curIdx, album)
 	if nextSong == "" {
-		s.dropResume(ctx, user, album)
+		s.dropResumeBefore(ctx, user, album, playedAt)
 		return
 	}
 	_, order, err := s.albumOrder(ctx, user, album, true)
@@ -456,8 +493,8 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	}
 	for i, id := range order {
 		if id == nextSong {
-			_, _ = s.putResume(ctx, user, device, album, nextSong, i, 0, true)
-			_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, s.Now().UnixMilli()) })
+			_, _ = s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true)
+			_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, playedAt) })
 			return
 		}
 	}

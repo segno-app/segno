@@ -73,15 +73,22 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			r.rotatePlayInstance()
 		}
 
+		expectedPos := r.livePos(ctx, tx, now)
 		r.pos = clampPos(ctx, tx, r.currentSong(), in.PositionMs)
 		r.posAt = now
 		r.played(device, now)
 
 		trackChanged = r.idx != oldIdx || r.currentEntryID() != oldEntry || r.playInstanceID.String != oldPI
+		posDelta := r.pos - expectedPos
+		if posDelta < 0 {
+			posDelta = -posDelta
+		}
+		seeked := !trackChanged && posDelta > 2500
 		finishedNow = in.Finished && !r.finished
 
 		var rev int64
 		if in.Finished {
+			willEOQ := finishedNow && s.endOfQueueNext(ctx, tx, user, r) != nil
 			r.state = "stopped"
 			r.finished = true
 			r.clearLease()
@@ -92,7 +99,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			if rev, err = bumpLiveRevision(ctx, tx, user, now); err != nil {
 				return err
 			}
-			if finishedNow && s.endOfQueueNext(ctx, tx, user, r) != nil {
+			if willEOQ {
 				id := r.id
 				ev.committed = append(ev.committed, func() { s.armEOQ(user, id) })
 			}
@@ -109,7 +116,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 
 		r.renew(now)
 		ev.then(func(context.Context) { s.poke() })
-		if trackChanged {
+		if trackChanged || seeked {
 			r.version++
 			if err := save(tx, r, read); err != nil {
 				return err
@@ -118,7 +125,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 				return err
 			}
 			ev.live(user, false)
-			if r.stationID() != "" {
+			if trackChanged && r.stationID() != "" {
 				stationQueueID = r.id
 			}
 		} else {

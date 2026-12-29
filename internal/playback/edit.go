@@ -31,7 +31,6 @@ func (s *Service) Edit(ctx context.Context, user, device string, in EditInput) (
 }
 
 func (s *Service) edit(ctx context.Context, user, device string, in EditInput) (*CommandResponse, error) {
-	res := &CommandResponse{}
 	if in.ArtistID != "" { // the same songs as load; an edit changes neither the name nor the modes
 		if in.Op != "append" && in.Op != "playNext" && in.Op != "insert" {
 			return nil, &ErrBadParam{"artistId", "only for append, playNext and insert"}
@@ -45,11 +44,18 @@ func (s *Service) edit(ctx context.Context, user, device string, in EditInput) (
 		}
 		in.SongIDs = ids
 	}
-	// A DJ queue's edit gets the station's next album in its own write when it leaves the current item in the last
-	// album run (BP-CONN-40). The album is picked before the write, under refillMu as the refill does, with the albums
-	// of the list before and after the edit excluded (a removed album does not come straight back): the write that
-	// finds the lock missing (errNeedLock) or the pick missing (errNeedRefill) asks for it and runs again; after one
-	// pick it commits without the album rather than fail. An edit that empties the queue leaves it empty.
+	return s.editWith(ctx, user, device, in.Op, func(_ context.Context, _ *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
+		items, eids, ranks, cur, curGone, err := applyEditEntries(r.items, r.entryIDs, r.ranks, r.idx, in)
+		return items, eids, ranks, cur, curGone, true, err
+	})
+}
+
+type editMutate func(ctx context.Context, tx *sql.Tx, r *row) (items, eids []string, ranks []int64, cur int, curGone, changed bool, err error)
+
+// editWith runs any live queue edit (both POST /live/edit and POST /live/command edit_*) through the shared
+// Auto-DJ refill path (BP-CONN-40).
+func (s *Service) editWith(ctx context.Context, user, device, op string, mutate editMutate) (*CommandResponse, error) {
+	res := &CommandResponse{}
 	locked := false
 	if live, _ := liveRow(ctx, s.St.R, user); live != nil && live.stationID() != "" && s.Cat != nil {
 		s.refillMu.Lock()
@@ -62,7 +68,7 @@ func (s *Service) edit(ctx context.Context, user, device string, in EditInput) (
 	}()
 	var pick *djPick
 	for {
-		err := s.editWrite(ctx, user, device, in, res, &pick, locked)
+		err := s.editWrite(ctx, user, device, op, mutate, res, &pick, locked)
 		switch {
 		case errors.Is(err, errNeedLock):
 			s.refillMu.Lock()
@@ -87,19 +93,23 @@ type djPick struct {
 	done           bool
 }
 
-func (s *Service) editWrite(ctx context.Context, user, device string, in EditInput, res *CommandResponse, pick **djPick, locked bool) error {
+func (s *Service) editWrite(ctx context.Context, user, device, op string, mutate editMutate, res *CommandResponse, pick **djPick, locked bool) error {
 	return s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
 		if err != nil {
 			return err
 		}
 		before := append([]string{}, r.items...)
-		items, eids, ranks, cur, curGone, err := applyEditEntries(r.items, r.entryIDs, r.ranks, r.idx, in)
+		items, eids, ranks, cur, curGone, changed, err := mutate(ctx, tx, r)
 		if err != nil {
-			if _, ok := err.(*ErrConflict); ok {
+			if errors.Is(err, errMismatch) {
 				return &ErrConflict{Code: "index_mismatch", Current: s.render(ctx, tx, r, device, true)}
 			}
 			return err
+		}
+		if !changed {
+			res.Live = s.liveView(ctx, tx, user, device, r, true)
+			return nil
 		}
 		if err := checkItems(ctx, tx, items); err != nil {
 			return err
@@ -163,7 +173,7 @@ func (s *Service) editWrite(ctx context.Context, user, device string, in EditInp
 		}
 		ev.live(user, true)
 		res.Live = s.liveView(ctx, tx, user, device, r, true)
-		s.info("live edit", "op", in.Op, "queue", r.id, "device", s.deviceName(ctx, tx, device),
+		s.info("live edit", "op", op, "queue", r.id, "device", s.deviceName(ctx, tx, device),
 			"itemsVersion", r.itemsVersion, "items", len(r.items))
 		return nil
 	})

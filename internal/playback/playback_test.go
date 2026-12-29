@@ -448,3 +448,294 @@ func TestConnectV2EditsAndSongEndPlays(t *testing.T) {
 		t.Fatalf("expected play_count=1 after duplicate upload, got %d", count)
 	}
 }
+
+func TestTransferRejectsOtherUsersDevice(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.s.St.W.Exec("INSERT INTO users(id, name, password_hash, is_admin, created_at) VALUES('u_2', 'bob', 'x', 0, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.St.W.Exec("INSERT INTO devices(id, user_id, name, platform, token_hash, created_at, last_seen_at, can_play) VALUES('bob_phone', 'u_2', 'Bob Phone', 'android', X'09', 1, 1, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	e.p.setOnline("phone", "bob_phone")
+	e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1", "so_2"}, TargetHere: true})
+
+	if _, _, err := e.s.Command(e.ctx, "u_1", "phone", CommandInput{Action: "transfer", ToDeviceID: "bob_phone"}); err == nil {
+		t.Fatal("expected transfer to another user's device to fail")
+	}
+	live := e.live()
+	if live.ActivePlayer == nil || live.ActivePlayer.DeviceID != "phone" {
+		t.Fatalf("u_1 activePlayer should remain phone, got %+v", live.ActivePlayer)
+	}
+}
+
+func TestSwitchToParkedOrFinishedQueue(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone")
+
+	qA := e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1", "so_2"}, TargetHere: true}).Live.Queue
+	e.advance(30 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: qA.ID, EntryID: &(*qA.Entries)[0].EntryID, SongID: ptr("so_1"), Index: ptr(0),
+		PositionMs: 30_000, PlayInstanceID: &qA.Playback.PlayInstanceID,
+	})
+
+	// Switch to queue B and let 10 minutes pass.
+	e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_3"}, TargetHere: true})
+	e.advance(10 * time.Minute)
+
+	// Switch back to parked queue A and immediately pause: parked time must NOT be added.
+	sw := e.cmd("phone", CommandInput{Action: "switch", QueueID: qA.ID, TargetHere: true})
+	if sw.Live.Queue.Playback.PositionMs != 30_000 {
+		t.Fatalf("switched parked queue pos = %d, want 30000", sw.Live.Queue.Playback.PositionMs)
+	}
+	paused := e.cmd("phone", CommandInput{Action: "pause"})
+	if paused.Live.Queue.Playback.PositionMs != 30_000 {
+		t.Fatalf("paused after switch pos = %d, want 30000", paused.Live.Queue.Playback.PositionMs)
+	}
+
+	// Finish queue A, switch to B, then switch back to finished A -> restarts at 0 with fresh playInstanceId.
+	e.cmd("phone", CommandInput{Action: "play", TargetHere: true})
+	oldPI := e.live().Queue.Playback.PlayInstanceID
+	e.patch("phone", PlaybackPatch{QueueID: qA.ID, Index: ptr(1), PositionMs: 180_000, Finished: true})
+	e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_4"}, TargetHere: true})
+	restarted := e.cmd("phone", CommandInput{Action: "switch", QueueID: qA.ID, TargetHere: true}).Live.Queue
+	if restarted.Finished || restarted.Playback.Index != 0 || restarted.Playback.PositionMs != 0 || restarted.Playback.PlayInstanceID == oldPI {
+		t.Fatalf("expected finished queue restart: finished=%v pb=%+v oldPI=%s", restarted.Finished, restarted.Playback, oldPI)
+	}
+}
+
+func TestActivePlayerSeekBroadcastsLiveUpdated(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone", "mac")
+
+	q := e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1"}, TargetHere: true}).Live.Queue
+	rev1 := e.live().LiveRevision
+	e.p.take()
+
+	// Advance 20 s and heartbeat at 20 s (no discontinuity) -> silent.
+	e.advance(20 * time.Second)
+	ack := e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &(*q.Entries)[0].EntryID, SongID: ptr("so_1"), Index: ptr(0),
+		PositionMs: 20_000, PlayInstanceID: &q.Playback.PlayInstanceID,
+	})
+	if ack.LiveRevision != rev1 || len(e.p.take()) != 0 {
+		t.Fatalf("ordinary heartbeat should stay silent: rev=%d want=%d", ack.LiveRevision, rev1)
+	}
+
+	// Seek from 20 s to 150 s with the same entryId & playInstanceId -> bumps liveRevision and broadcasts!
+	ack = e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &(*q.Entries)[0].EntryID, SongID: ptr("so_1"), Index: ptr(0),
+		PositionMs: 150_000, PlayInstanceID: &q.Playback.PlayInstanceID,
+	})
+	if ack.LiveRevision <= rev1 {
+		t.Fatalf("seek must bump liveRevision: got %d, prev %d", ack.LiveRevision, rev1)
+	}
+	if !has(e.p.take(), "live.updated") {
+		t.Fatal("seek must broadcast live.updated")
+	}
+}
+
+func TestClaimFallbackDoesNotApplyStalePositionOrPlayInstance(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone")
+
+	q := e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1", "so_2"}, TargetHere: true}).Live.Queue
+	e.cmd("phone", CommandInput{Action: "pause"})
+	origPI := e.live().Queue.Playback.PlayInstanceID
+
+	// Claim referencing an entry that no longer exists must NOT apply stale position or playInstanceId.
+	claimed := e.cmd("phone", CommandInput{
+		Action:         "claim",
+		QueueID:        q.ID,
+		EntryID:        "e_gone",
+		SongID:         ptr("so_99"),
+		PositionMs:     ptr(int64(99_000)),
+		PlayInstanceID: "pi-stale",
+	}).Live.Queue
+	if claimed.Playback.SongID != "so_1" || claimed.Playback.PositionMs != 0 || claimed.Playback.PlayInstanceID != origPI {
+		t.Fatalf("stale entry claim corrupted playback: %+v (want song so_1 pos 0 pi %s)", claimed.Playback, origPI)
+	}
+
+	// Claim referencing a deleted queue falls back to live queue cleanly without applying stale pos/pi.
+	claimed2 := e.cmd("phone", CommandInput{
+		Action:         "claim",
+		QueueID:        "q_deleted",
+		EntryID:        (*q.Entries)[1].EntryID,
+		PositionMs:     ptr(int64(88_000)),
+		PlayInstanceID: "pi-deleted-q",
+	}).Live.Queue
+	if claimed2.ID != q.ID || claimed2.Playback.Index != 0 || claimed2.Playback.PositionMs != 0 || claimed2.Playback.PlayInstanceID != origPI {
+		t.Fatalf("deleted queue claim corrupted playback: %+v", claimed2.Playback)
+	}
+}
+
+func TestContinueListeningPauseAndOfflineOrdering(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Load whole album al_1 (so_1, so_2, so_7).
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	s1, s2, s3 := entries[0].SongID, entries[1].SongID, entries[2].SongID
+
+	// Complete track 1 -> opens Continue Listening bookmark at track 2, pos 0.
+	t1 := e.now
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: q.Playback.PlayInstanceID, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(t1.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 0 {
+		t.Fatalf("resume after track 1: %v %+v", err, rp)
+	}
+
+	// Advance to track 2, play 90 s, and pause -> bookmark must update to track 2 @ 90 s!
+	e.advance(time.Minute)
+	pi2 := "pi-track-2"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[1].EntryID, SongID: &s2, Index: ptr(1),
+		PositionMs: 0, PlayInstanceID: &pi2,
+	})
+	e.advance(90 * time.Second)
+	e.cmd("phone", CommandInput{Action: "pause"})
+
+	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 90_000 {
+		t.Fatalf("resume after pause: %v %+v (want %s @ 90000)", err, rp, s2)
+	}
+
+	// Uploading an OLDER offline completion from before the pause must NOT regress or delete the bookmark!
+	older := t1.Add(-5 * time.Minute)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "mac", []PlayInput{{
+		PlayInstanceID: "pi-old-offline", SongID: s3, QueueID: q.ID, PlayedAt: catalog.FormatTime(older.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 90_000 {
+		t.Fatalf("older offline upload regressed resume: %v %+v", err, rp)
+	}
+}
+
+func TestAutoDJEditRemoveRefillsStation(t *testing.T) {
+	e := newEnv(t)
+	q, _ := e.station()
+	entries := *q.Entries
+	firstAlbum := entries[0].AlbumID
+	if firstAlbum == nil {
+		t.Fatal("expected albumId on station entry")
+	}
+
+	// Remove every entry belonging to the second album via Connect v2 edit_remove.
+	var secondAlbumEntries []string
+	for _, en := range entries {
+		if en.AlbumID != nil && *en.AlbumID != *firstAlbum {
+			secondAlbumEntries = append(secondAlbumEntries, en.EntryID)
+		}
+	}
+	if len(secondAlbumEntries) == 0 {
+		t.Fatal("expected a second album queued in station")
+	}
+	var latest *Queue
+	for _, eid := range secondAlbumEntries {
+		latest = e.cmd("phone", CommandInput{Action: "edit_remove", EntryID: eid}).Live.Queue
+	}
+	// After removing the second album, station must have refilled another album so current isn't the last!
+	var distinct = map[string]bool{}
+	for _, en := range *latest.Entries {
+		if en.AlbumID != nil {
+			distinct[*en.AlbumID] = true
+		}
+	}
+	if len(distinct) < 2 {
+		t.Fatalf("expected Auto-DJ refill after edit_remove, only %d album(s) left: %+v", len(distinct), *latest.Entries)
+	}
+}
+
+func TestUploadPlaysDrainsOversizedBatch(t *testing.T) {
+	e := newEnv(t)
+	at := catalog.FormatTime(e.now.UnixMilli())
+	plays := make([]PlayInput, MaxPlaysPerUpload+5)
+	for i := range plays {
+		plays[i] = PlayInput{PlayInstanceID: "pi-bulk-" + strconv.Itoa(i), SongID: "so_1", PlayedAt: at}
+	}
+	res1, err := e.s.UploadPlays(e.ctx, "u_1", "phone", plays)
+	if err != nil {
+		t.Fatalf("oversized upload should process subset instead of 413: %v", err)
+	}
+	if len(res1.Accepted) != MaxPlaysPerUpload {
+		t.Fatalf("accepted %d, want %d", len(res1.Accepted), MaxPlaysPerUpload)
+	}
+	res2, err := e.s.UploadPlays(e.ctx, "u_1", "phone", plays[MaxPlaysPerUpload:])
+	if err != nil || len(res2.Accepted) != 5 {
+		t.Fatalf("remainder upload: %v %d", err, len(res2.Accepted))
+	}
+}
+
+func TestStationLongBreakRestartPreservesEntryIDs(t *testing.T) {
+	e := newEnv(t)
+	q, _ := e.station()
+	origVersion := q.ItemsVersion
+	origIDs := make([]string, len(*q.Entries))
+	for i, en := range *q.Entries {
+		origIDs[i] = en.EntryID
+	}
+
+	// Play 30 s, pause, wait > 12 hours, then restart station.
+	e.advance(30 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &origIDs[0], SongID: &(*q.Entries)[0].SongID, Index: ptr(0),
+		PositionMs: 30_000, PlayInstanceID: &q.Playback.PlayInstanceID,
+	})
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(DJRestartAfter + time.Hour)
+
+	restarted := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
+	if restarted.Playback.PositionMs != 0 {
+		t.Fatalf("expected restart at 0ms, got %d", restarted.Playback.PositionMs)
+	}
+	if restarted.ItemsVersion != origVersion {
+		t.Fatalf("12h restart bumped itemsVersion %d -> %d with unchanged entries", origVersion, restarted.ItemsVersion)
+	}
+	if len(*restarted.Entries) != len(origIDs) {
+		t.Fatalf("entry count changed: %d vs %d", len(*restarted.Entries), len(origIDs))
+	}
+	for i, en := range *restarted.Entries {
+		if en.EntryID != origIDs[i] {
+			t.Fatalf("entry %d ID regenerated: %q -> %q", i, origIDs[i], en.EntryID)
+		}
+	}
+}
+
+func TestEndOfQueueArmedBeforeFinished(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.s.St.W.Exec("INSERT INTO user_albums(user_id, album_id, rating, ud_seq) SELECT 'u_1', id, 5, 1 FROM albums WHERE true " +
+		"ON CONFLICT DO UPDATE SET rating = excluded.rating")
+	e.p.setOnline("phone")
+	if err := e.s.SetEndOfQueue(e.ctx, "u_1", "station", "liked"); err != nil {
+		t.Fatal(err)
+	}
+
+	q := e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1"}, TargetHere: true}).Live.Queue
+	e.p.take()
+	e.patch("phone", PlaybackPatch{QueueID: q.ID, Index: ptr(0), PositionMs: 180_000, Finished: true})
+
+	// The first live.updated (for the finishing write) should still announce endOfQueue before the DJ queue takes over.
+	evs := e.p.take()
+	sawFinishedWithEOQ := false
+	for _, ev := range evs {
+		if ev.typ == "live.updated" {
+			lu := ev.data.(LiveUpdatedData)
+			if lu.Live.Queue != nil && lu.Live.Queue.ID == q.ID && lu.Live.Queue.Finished && lu.Live.EndOfQueue != nil && lu.Live.EndOfQueue.StationID == "liked" {
+				sawFinishedWithEOQ = true
+			}
+		}
+	}
+	if !sawFinishedWithEOQ {
+		t.Fatalf("expected finishing live.updated to keep endOfQueue armed before switch, events: %+v", evs)
+	}
+}

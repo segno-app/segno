@@ -35,14 +35,15 @@ func (r *row) touched() int64 {
 
 // djResume is what the switch to a DJ queue changes (BP-CONN-34 rules 3 and 4).
 type djResume struct {
-	items   []string
-	idx     int
-	pos     int64
-	dropped bool // items left the queue
-	moved   bool // the current item went: the cursor is on the first item after it at 0:00
-	restart bool // the current song starts again at 0:00 after a long break
-	fresh   bool // nothing is left to play: the queue starts with fresh albums
-	last    bool // the current item is in the queue's last album: the switch refills
+	items    []string
+	entryIDs []string
+	idx      int
+	pos      int64
+	dropped  bool // items left the queue
+	moved    bool // the current item went: the cursor is on the first item after it at 0:00
+	restart  bool // the current song starts again at 0:00 after a long break
+	fresh    bool // nothing is left to play: the queue starts with fresh albums
+	last     bool // the current item is in the queue's last album: the switch refills
 }
 
 func (p djResume) changed() bool { return p.dropped || p.restart || p.fresh }
@@ -53,7 +54,7 @@ func (p djResume) changed() bool { return p.dropped || p.restart || p.fresh }
 // current one at 0:00. A queue with nothing left at or after the cursor, or a finished one, starts fresh. An untouched
 // queue's current song starts again at 0:00 after DJRestartAfter. last says whether the switch refills.
 func djPlan(ctx context.Context, db q, r *row, now int64) (djResume, error) {
-	p := djResume{items: r.items, idx: r.idx, pos: r.pos}
+	p := djResume{items: r.items, entryIDs: r.entryIDs, idx: r.idx, pos: r.pos}
 	if r.finished || len(r.items) == 0 {
 		p.fresh = true
 		return p, nil
@@ -73,7 +74,7 @@ func djPlan(ctx context.Context, db q, r *row, now int64) (djResume, error) {
 		stale[a] = n > 0
 	}
 	drop := func(i int) bool { return albums[i] == nil || stale[*albums[i]] }
-	p.items, p.idx = dropItems(r.items, r.idx, drop)
+	p.items, p.entryIDs, p.idx = dropEntries(r.items, r.entryIDs, r.idx, drop)
 	p.dropped = len(p.items) != len(r.items)
 	p.moved = drop(r.idx)
 	if p.idx >= len(p.items) {

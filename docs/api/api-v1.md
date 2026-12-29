@@ -1064,41 +1064,36 @@ or 2-phase provisional handoffs:
 ```json
 {
   "queueId": "q_1",
-  "state": "playing",
   "entryId": "e_7Hk2",
   "songId": "so_5",
   "index": 4,
   "positionMs": 0,
   "playInstanceId": "93fffb40-…",
-  "cause": "auto",
-  "finished": false,
-  "release": false
+  "finished": false
 }
 ```
 
 - Only the current `activePlayer` of the live queue may write (`409 not_active` otherwise). No `Segno-Lease` header is
   used; caller identity comes from the authenticated device token.
-- `queueId` (optional when matching the live queue; mismatch → `409 not_active`).
-- `state`: `"playing"` | `"paused"` | `"stopped"` (required).
-  - `"paused"` or `"stopped"` (or `release: true` / `finished: true`) clears `activePlayer`, bumps `liveRevision`, and
-    broadcasts `live.updated`.
-- `entryId` / `index` / `songId`: when advancing to a different item, the server resolves `entryId` (or `index` validated
-  against `songId`, `409 index_mismatch` on mismatch), updates `playback`, rotates `playInstanceId` (or adopts the
-  caller's supplied `playInstanceId`), triggers station refill/prune and album resume updates as needed, bumps
-  `liveRevision`, and broadcasts `live.updated`.
-- Position-only heartbeat (same item, `state == "playing"`, not finished, not released, `seek` not set): updates
-  `positionMs`, `positionAt`, and `activePlayer.expiresAt`, without bumping `liveRevision` or broadcasting
-  `live.updated`.
+- `queueId` is required (`400 invalid_request` if missing; mismatch with live active queue → `409 not_active`).
+- `finished`: when `true`, marks the queue finished and stopped, clears `activePlayer`, bumps `liveRevision`, and
+  broadcasts `live.updated` (and triggers end-of-queue station switch if configured). To pause without finishing, call
+  `POST /api/v1/live/command { "action": "pause" }`.
+- `entryId` / `index` / `songId`: when advancing to a different item, the server resolves `entryId` (falling back to
+  `index` or `songId`), updates `playback`, adopts `playInstanceId` (or rotates one on track change), triggers station
+  refill/prune if applicable, bumps `liveRevision`, and broadcasts slim `live.updated`.
+- Position-only heartbeat (same item, same `playInstanceId`, `finished: false`, position within 2.5 s of the
+  extrapolated cursor): updates `positionMs`, `positionAt`, and `activePlayer.expiresAt`, without bumping `liveRevision`
+  or broadcasting `live.updated`. A discontinuity greater than 2.5 s is treated as a seek, bumping `liveRevision` and
+  broadcasting slim `live.updated`.
 - `positionMs` is clamped to `[0, durationMs]`.
-- `cause`: optional track-change cause (`auto`, `next`, `previous`, `jump`, `repeat`, `resume`), used for the station
-  left-early skip rule (§7.9.5).
 - Response `200`:
 
 ```json
 { "liveRevision": 14, "itemsVersion": 3, "expiresAt": "2026-11-23T18:03:10.000Z" }
 ```
 
-(`expiresAt` is `null` when the write cleared `activePlayer`, e.g. on pause or stop.)
+(`expiresAt` is always an RFC 3339 timestamp: the renewed expiry while active, or server `now` when `finished: true`.)
 
 ### 7.7 Finished queues
 
@@ -1233,8 +1228,9 @@ Body `{ "action": "…", … }`. All commands act on the live queue (except `loa
 create or select one).
 
 Responses:
-- **`200 { "live": Live }`**: the command was applied immediately on the server. The caller receives the full updated
-  `Live` snapshot (including `entries[]`) and all devices receive `live.updated`.
+- **`200 { "live": Live }`**: the command was applied immediately on the server. The caller receives the updated `Live`
+  snapshot (full `entries[]` when queue items were created/replaced/edited, slim `itemsOmitted: true` for transport-only
+  actions such as `play`, `pause`, `transfer`, `repeat`) and all devices receive `live.updated`.
 - **`202 { "sent": true, "liveRevision": N }`**: a remote playback control (`next`, `previous`, `seek`, `jump`) was
   forwarded as `queue.control` to the currently online `activePlayer` (which applies it locally and reports back via
   `PATCH /api/v1/live/playback`).
@@ -1254,9 +1250,11 @@ Responses:
 | `switch` | `queueId`, `index?`, `positionMs?`, `target?` | Switches the live queue to `queueId` and activates the target player (`200 { live }`). Switching to an empty queue clears `activePlayer`. |
 | `skipAlbum` | | Live DJ queue only (else `400 not_station`): drops the current album, advances to the next album at 0:00, records `skipped`, and appends a fresh album (`200 { live }`). |
 | `dislike` | `albumId?` | Records a station dislike on the live DJ queue, drops the album from the queue, and appends a replacement without recording a skip (`200 { live }`). |
-| `shuffle` / `set_shuffle` | `on` (bool) | Reorders items after the current one (`on: true`) or restores original rank order (`on: false`), bumping `itemsVersion` (`200 { live }`). |
+| `shuffle` / `set_shuffle` | `enabled` (or `on`) bool | Reorders items after the current one (`true`) or restores original rank order (`false`), bumping `itemsVersion` (`200 { live }`). |
 | `repeat` / `set_repeat` | `mode`: `off` \| `all` \| `one` | Updates repeat mode (`200 { live }`). |
-| `edit_insert`, `edit_remove`, `edit_move` | same fields as `/live/edit` | Applies a live queue edit via `/live/command`, bumping `itemsVersion` (`200 { live }`). |
+| `edit_insert` | `songId`, `afterEntryId?`, `baseItemsVersion?` | Inserts one song after `afterEntryId` (or at the end), bumping `itemsVersion` (`200 { live }`). |
+| `edit_remove` | `entryId`, `baseItemsVersion?` | Removes `entryId`, bumping `itemsVersion` (and refilling Auto-DJ queues as needed) (`200 { live }`). |
+| `edit_move` | `entryId`, `toIndex`, `baseItemsVersion?` | Moves `entryId` to `toIndex`, bumping `itemsVersion` (`200 { live }`). |
 
 **Station refill is Segno's** (§10.1). When the current item enters the last queued album (on a `PATCH /live/playback`
 track advance, Segno-applied `next`/`jump`, edit, or station start), Segno appends the next album and prunes already-played
@@ -1808,7 +1806,9 @@ play; a track repeated twice produces two plays with distinct `playInstanceId`s.
 { "accepted": ["93fffb40-fad8-4567-ad9c-f0501bf49716"] }
 ```
 
-- Max `limits.playsPerUpload` (1000) per request (`413 payload_too_large` above).
+- Up to `limits.playsPerUpload` (1000) plays are processed per request; if a client submits more than 1000 plays in a
+  single batch, the server processes the first 1000 and returns their IDs in `accepted` so large offline outboxes drain
+  incrementally without deadlocking.
 
 ### 9.3 History
 
