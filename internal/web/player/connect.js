@@ -241,7 +241,7 @@ export class Connect {
 
   async play() {
     this.minStartRev = 0
-    return this.command('play', { targetHere: true })
+    return this.command('play')
   }
 
   async pause() {
@@ -260,11 +260,11 @@ export class Connect {
   jump(index) {
     const entry = this.entries[index]
     if (this.here && entry) return this.applyControl({ action: 'jump', entryId: entry.entryId, songId: entry.songId, positionMs: 0 })
-    return this.command('jump', { index, entryId: entry?.entryId, songId: entry?.songId, positionMs: 0, targetHere: !this.playing })
+    return this.command('jump', { index, entryId: entry?.entryId, songId: entry?.songId, positionMs: 0 })
   }
 
-  load(what) { return this.command('load', { ...what, targetHere: true }) }
-  switchTo(queueId) { return this.command('switch', { queueId, targetHere: true }) }
+  load(what) { return this.command('load', { ...what }) }
+  switchTo(queueId) { return this.command('switch', { queueId }) }
   transfer(toDeviceId) { return this.command('transfer', { toDeviceId }) }
 
   async command(action, body = {}) {

@@ -208,9 +208,13 @@ func (s *Service) liveView(ctx context.Context, db q, user, viewer string, r *ro
 	}
 	out.Devices = s.devices(ctx, db, user, holder)
 	if out.ActivePlayer == nil && ls.lastPlayer != "" && s.present(ls.lastPlayer) && canPlay(ctx, db, ls.lastPlayer) {
-		devID := ls.lastPlayer
-		devName := s.deviceName(ctx, db, devID)
-		out.PlayTarget = &PlayTarget{DeviceID: &devID, DeviceName: &devName, Reason: "lastPlayer"}
+		nowMs := s.Now().UnixMilli()
+		recent := r != nil && r.posAt > 0 && nowMs-r.posAt <= LastPlayerSticky.Milliseconds()
+		if recent || !canPlay(ctx, db, viewer) {
+			devID := ls.lastPlayer
+			devName := s.deviceName(ctx, db, devID)
+			out.PlayTarget = &PlayTarget{DeviceID: &devID, DeviceName: &devName, Reason: "lastPlayer"}
+		}
 	}
 	out.EndOfQueue = s.endOfQueueNext(ctx, db, user, r)
 	if a := s.nowPlayingAlbum(ctx, db, user, r); a != "" {

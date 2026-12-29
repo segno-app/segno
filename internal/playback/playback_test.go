@@ -1190,3 +1190,60 @@ func TestCompletedAlbumDoesNotReopenOnContinuingHeartbeatAndSeekDoesNotStartAlbu
 		t.Fatalf("expected progress=finished, got %q pt=%+v", p, pt)
 	}
 }
+
+func TestLastPlayerStickyWindowForPlayLoadSwitchAndJump(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("mac", "phone")
+
+	// Mac starts playing al_1, then phone pauses it.
+	q := e.cmd("mac", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	e.cmd("phone", CommandInput{Action: "pause"})
+
+	// 1. Within 10 minutes: Play from phone resumes on Mac (remote control!).
+	e.advance(2 * time.Minute)
+	res := e.cmd("phone", CommandInput{Action: "play"})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "mac" {
+		t.Fatalf("unpause within 10m should resume mac, got %+v", res.Live.ActivePlayer)
+	}
+
+	// 2. Pause again -> within 10 minutes: Jump from phone starts track 2 on Mac!
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(3 * time.Minute)
+	entries := *q.Entries
+	res = e.cmd("phone", CommandInput{Action: "jump", EntryID: entries[1].EntryID, SongID: &entries[1].SongID, Index: ptr(1)})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "mac" || res.Live.Queue.Playback.Index != 1 {
+		t.Fatalf("jump within 10m should play on mac @ idx 1, got ap=%+v pb=%+v", res.Live.ActivePlayer, res.Live.Queue.Playback)
+	}
+
+	// 3. Pause again -> within 10 minutes: Load new album from phone plays on Mac!
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(4 * time.Minute)
+	res = e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_2"})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "mac" {
+		t.Fatalf("load within 10m should play on mac, got %+v", res.Live.ActivePlayer)
+	}
+	entries2 := *res.Live.Queue.Entries
+
+	// 4. Explicit targetHere: true takes over on phone immediately even within 10 minutes.
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(1 * time.Minute)
+	res = e.cmd("phone", CommandInput{Action: "play", TargetHere: true})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "phone" {
+		t.Fatalf("explicit targetHere should play on phone, got %+v", res.Live.ActivePlayer)
+	}
+
+	// 5. After > 10 minutes paused on phone: Play & Jump from mac take over on mac!
+	e.cmd("mac", CommandInput{Action: "pause"})
+	e.advance(LastPlayerSticky + time.Second)
+	res = e.cmd("mac", CommandInput{Action: "play"})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "mac" {
+		t.Fatalf("play after 10m window should play on caller (mac), got %+v", res.Live.ActivePlayer)
+	}
+	e.cmd("mac", CommandInput{Action: "pause"})
+	e.advance(LastPlayerSticky + time.Second)
+	res = e.cmd("phone", CommandInput{Action: "jump", EntryID: entries2[0].EntryID, SongID: &entries2[0].SongID, Index: ptr(0)})
+	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "phone" {
+		t.Fatalf("jump after 10m window should play on caller (phone), got %+v", res.Live.ActivePlayer)
+	}
+}

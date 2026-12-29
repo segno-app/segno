@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"time"
 )
 
 // Connect v2 commands (POST /api/v1/live/command): single-step Play/Transfer/Claim/Pause/Load/Switch/Edits
@@ -122,7 +123,9 @@ func (s *Service) Command(ctx context.Context, user, device string, in CommandIn
 	return res, status, err
 }
 
-func (s *Service) resolvePlayTarget(ctx context.Context, db q, user, caller string, in CommandInput, current *row) (string, error) {
+const LastPlayerSticky = 10 * time.Minute
+
+func (s *Service) resolvePlayTarget(ctx context.Context, db q, user, caller string, in CommandInput, current *row, pausedAt, now int64) (string, error) {
 	if in.forceTarget != "" {
 		if !s.present(in.forceTarget) || !canPlay(ctx, db, in.forceTarget) {
 			return "", s.noPlayer(ctx, db, user, current)
@@ -139,10 +142,14 @@ func (s *Service) resolvePlayTarget(ctx context.Context, db q, user, caller stri
 	if current != nil && current.leased() && s.present(current.holder()) && canPlay(ctx, db, current.holder()) {
 		return current.holder(), nil
 	}
+	ls := getLiveState(ctx, db, user)
+	if ls.lastPlayer != "" && s.present(ls.lastPlayer) && canPlay(ctx, db, ls.lastPlayer) &&
+		current != nil && pausedAt > 0 && now-pausedAt <= LastPlayerSticky.Milliseconds() {
+		return ls.lastPlayer, nil
+	}
 	if cp {
 		return caller, nil
 	}
-	ls := getLiveState(ctx, db, user)
 	if ls.lastPlayer != "" && s.present(ls.lastPlayer) && canPlay(ctx, db, ls.lastPlayer) {
 		return ls.lastPlayer, nil
 	}
@@ -167,7 +174,7 @@ func (s *Service) cmdPlay(ctx context.Context, user, device string, in CommandIn
 		if len(r.items) == 0 {
 			return &ErrCode{Status: 400, Code: "empty_queue", Title: "The queue is empty"}
 		}
-		target, err := s.resolvePlayTarget(ctx, tx, user, device, in, r)
+		target, err := s.resolvePlayTarget(ctx, tx, user, device, in, r, r.posAt, now)
 		if err != nil {
 			return err
 		}
@@ -439,6 +446,7 @@ func (s *Service) cmdControl(ctx context.Context, user, device string, in Comman
 
 		// Paused/stopped (or jump with targetHere): apply directly on the server.
 		read := r.version
+		prevPosAt := r.posAt
 		live := r.livePos(ctx, tx, now)
 		last := len(r.items) - 1
 		switch in.Action {
@@ -483,12 +491,14 @@ func (s *Service) cmdControl(ctx context.Context, user, device string, in Comman
 			}
 		}
 		r.posAt, r.finished = now, false
-		if in.Action == "jump" && in.wantsHere() && canPlay(ctx, tx, device) {
-			if err := s.activate(ctx, tx, r, device, "play", now, ev); err != nil {
-				return err
-			}
-			if err := setLastPlayer(ctx, tx, user, device, now); err != nil {
-				return err
+		if in.Action == "jump" {
+			if target, terr := s.resolvePlayTarget(ctx, tx, user, device, in, r, prevPosAt, now); terr == nil {
+				if err := s.activate(ctx, tx, r, target, "play", now, ev); err != nil {
+					return err
+				}
+				if err := setLastPlayer(ctx, tx, user, target, now); err != nil {
+					return err
+				}
 			}
 		}
 		r.byDevice(device, now)
@@ -626,7 +636,11 @@ func (s *Service) commitNoPlayer(ctx context.Context, user string, fn func(tx *s
 
 func (s *Service) startLive(ctx context.Context, tx *sql.Tx, user, device string, in CommandInput, old, r *row,
 	now int64, ev *events, out **CommandResponse) error {
-	target, err := s.resolvePlayTarget(ctx, tx, user, device, in, old)
+	pausedAt := int64(0)
+	if old != nil {
+		pausedAt = old.posAt
+	}
+	target, err := s.resolvePlayTarget(ctx, tx, user, device, in, old, pausedAt, now)
 	if err != nil {
 		// Commit the new live queue paused, clear any old activePlayer, and answer 409 no_player.
 		if old != nil && old.id != r.id && old.leased() {
