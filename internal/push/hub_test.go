@@ -61,6 +61,10 @@ func TestHubResume(t *testing.T) {
 	if types(hello) != "hello" {
 		t.Fatalf("first connection: %s", types(hello))
 	}
+	hdata := hello[0].Data.(map[string]any)
+	if hdata["boot"] != float64(3) || hdata["heartbeatMs"] != float64(HeartbeatMs) {
+		t.Fatalf("hello data: %+v", hdata)
+	}
 	since := strconv.FormatInt(hello[0].ID, 10)
 	h.Publish("u_1", "", "queue.updated", nil)
 	h.Publish("u_1", "mac", "lease.revoked", nil) // for the Mac only

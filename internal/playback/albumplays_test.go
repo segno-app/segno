@@ -90,19 +90,18 @@ func TestAlbumPassesWalk(t *testing.T) {
 
 func (e *env) upload(t *testing.T, plays ...PlayInput) {
 	t.Helper()
-	res, err := e.s.UploadPlays(e.ctx, "u_1", "phone", catalog.FormatTime(e.s.Now().UnixMilli()), plays)
-	if err != nil || len(res.Rejected) != 0 {
+	res, err := e.s.UploadPlays(e.ctx, "u_1", "phone", plays)
+	if err != nil || len(res.Accepted) != len(plays) {
 		t.Fatalf("upload %+v %v", res, err)
 	}
 }
 
 func offline(id, song string, at time.Time) PlayInput {
-	return PlayInput{PlayID: id, SongID: song, ClientPlayedAt: catalog.FormatTime(at.UnixMilli()), PlayedMs: 200000}
+	return PlayInput{PlayInstanceID: id, SongID: song, PlayedAt: catalog.FormatTime(at.UnixMilli())}
 }
 
 // A late upload, older than plays already there, completes a pass: the album play counts at the pass's time, the
-// point written before it goes (resume.deleted), the album is not started, and the count never goes down after the
-// album gains a track.
+// point written before it goes (resume.deleted), and the count never goes down after the album gains a track.
 func TestAlbumPlaysLateUpload(t *testing.T) {
 	e := newEnv(t)
 	e.withCatalog()
@@ -114,7 +113,7 @@ func TestAlbumPlaysLateUpload(t *testing.T) {
 	e.s.St.W.Exec("INSERT INTO resume_points(user_id, kind, target_id, song_id, idx, position_ms, updated_at) "+
 		"VALUES('u_1', 'album', 'al_1', 'so_2', 1, 0, ?)", now.Add(-time.Hour).UnixMilli())
 	e.p.take()
-	e.upload(t, offline("p3", "so_7", now.Add(-3*time.Hour))) // played before the others, uploaded last
+	e.upload(t, offline("p3", "so_7", now.Add(-3*time.Hour)))
 	n, at := e.listens("al_1")
 	if want := now.Add(-110 * time.Minute).UnixMilli(); n != 1 || at == nil || *at != want {
 		t.Fatalf("late upload: %d at %v, want 1 at %d", n, at, want)
@@ -135,9 +134,6 @@ func TestAlbumPlaysLateUpload(t *testing.T) {
 	if !has(evs, "resume.deleted") || !has(evs, "userdata.updated") {
 		t.Fatalf("events %v", evs)
 	}
-	if v := e.startedAt("albums", "al_1"); v.Valid {
-		t.Fatalf("an upload started the album: %v", v)
-	}
 	// A new long track: the history no longer covers the album, the count stays.
 	e.s.St.W.Exec("INSERT INTO songs(id, album_id, library_id, path, path_noext, title, sort_key, title_key, disc, " +
 		"duration_ms, content_hash, size_bytes, mtime, doc, created_at, updated_at, changed_seq) " +
@@ -148,14 +144,12 @@ func TestAlbumPlaysLateUpload(t *testing.T) {
 	}
 }
 
-// A one-track album: every counted play is an album play (rule 4), live too.
+// A one-track album: every counted song-end play is an album play.
 func TestAlbumPlaysOneTrack(t *testing.T) {
 	e := newEnv(t)
 	e.withCatalog()
 	e.s.St.W.Exec("UPDATE songs SET hidden_at = 1 WHERE id IN ('so_4')")
-	e.p.setOnline("phone")
-	r, lease := e.playing("phone", "so_3")
-	e.hear("phone", r.QueueID, lease, 0, 120000)
+	e.upload(t, offline("p0", "so_3", e.s.Now().Add(-2*time.Hour)))
 	if n, _ := e.listens("al_2"); n != 1 {
 		t.Fatalf("one track played: %d", n)
 	}
@@ -165,38 +159,9 @@ func TestAlbumPlaysOneTrack(t *testing.T) {
 	}
 }
 
-// A station album played through counts and starts it (the whole album is in the station's queue).
-func TestAlbumPlaysStation(t *testing.T) {
-	e := newEnv(t)
-	r, lease, albums := e.station()
-	first := albums[0]
-	n := 0
-	for _, a := range albums {
-		if a == first {
-			n++
-		}
-	}
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			e.advance(20 * time.Second)
-			e.step(r.QueueID, lease, PlaybackInput{Kind: "track", Cause: "next", CurrentIndex: ptr(i)})
-		}
-		e.hear("phone", r.QueueID, lease, 0, 180000)
-	}
-	if got, _ := e.listens(first); got != 1 {
-		t.Fatalf("station album %s played through: %d", first, got)
-	}
-	if v := e.startedAt("albums", first); !v.Valid {
-		t.Fatal("the station album was not started")
-	}
-	if p, _ := e.progress(first); p != "playing" {
-		t.Fatalf("progress %q while it plays", p)
-	}
-}
-
-// A live straight listen of a 5-track album (a short closer) counts once, at its fourth track; the closer writes no
-// point and counts no second play; the album is finished once it no longer plays.
-func TestAlbumPlaysLiveStraightListen(t *testing.T) {
+// A straight listen of a 5-track album (short closer) counts once at track 4; the closer counts as a song play
+// and does not write a stale resume point.
+func TestAlbumPlaysStraightListen(t *testing.T) {
 	e := newEnv(t)
 	e.withCatalog()
 	for i, d := range []int64{200000, 200000, 200000, 200000, 60000} {
@@ -209,25 +174,32 @@ func TestAlbumPlaysLiveStraightListen(t *testing.T) {
 	}
 	e.s.St.W.Exec("INSERT INTO albums(id, library_id, dir, name, sort_name, sort_key, letter, artist_sort_key, name_key, artist_key, " +
 		"doc, created_at, updated_at, changed_seq, song_count) VALUES('al_4', 'main', 'al_4', 'al_4', 'al_4', x'00', 'A', x'00', '', '', '{}', 0, 0, 1, 5)")
-	e.p.setOnline("phone")
-	r, lease := e.playing("phone", "so_a1", "so_a2", "so_a3", "so_a4", "so_a5")
-	q := r.QueueID
+	q := e.playing("phone", "so_a1", "so_a2", "so_a3", "so_a4", "so_a5")
 	for i := 0; i < 4; i++ {
-		if i > 0 {
-			e.step(q, lease, PlaybackInput{Kind: "track", Cause: "next", CurrentIndex: ptr(i)})
-		}
-		e.hear("phone", q, lease, 0, 180000)
-		e.advance(20 * time.Second)
+		e.advance(30 * time.Second)
+		e.patch("phone", PlaybackPatch{QueueID: q.ID, Index: ptr(i), PositionMs: 180000})
+		e.upload(t, PlayInput{
+			PlayInstanceID: "pi-a" + string(rune('1'+i)),
+			SongID:         "so_a" + string(rune('1'+i)),
+			QueueID:        q.ID,
+			PlayedAt:       catalog.FormatTime(e.s.Now().UnixMilli()),
+		})
 	}
 	if n, _ := e.listens("al_4"); n != 1 {
 		t.Fatalf("four of five tracks: %d plays", n)
 	}
-	e.step(q, lease, PlaybackInput{Kind: "track", Cause: "next", CurrentIndex: ptr(4)})
-	e.hear("phone", q, lease, 0, 60000) // the closer counts as a song play, absorbed into the pass
+	e.advance(30 * time.Second)
+	e.patch("phone", PlaybackPatch{QueueID: q.ID, Index: ptr(4), PositionMs: 60000})
+	e.upload(t, PlayInput{
+		PlayInstanceID: "pi-a5",
+		SongID:         "so_a5",
+		QueueID:        q.ID,
+		PlayedAt:       catalog.FormatTime(e.s.Now().UnixMilli()),
+	})
 	if got := e.albumResume("al_4"); got != "" {
 		t.Fatalf("the closer wrote a point: %q", got)
 	}
-	e.step(q, lease, PlaybackInput{Kind: "state", State: ptr("stopped"), PositionMs: ptr(int64(60000)), Finished: true, Release: true})
+	e.patch("phone", PlaybackPatch{QueueID: q.ID, PositionMs: 60000, Finished: true})
 	if n, _ := e.listens("al_4"); n != 1 {
 		t.Fatalf("straight listen: %d plays", n)
 	}

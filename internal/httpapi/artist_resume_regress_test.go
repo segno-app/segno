@@ -12,8 +12,8 @@ func TestArtistSeqPageBoundary(t *testing.T) {
 	e.longSongs()
 	ids := e.songIDs("Mix")
 	cur, _ := e.sync("", "500")
-	body := `{"clientNow":"` + FormatTime(e.now) + `","plays":[{"playId":"r1","songId":"` + ids[0] +
-		`","clientPlayedAt":"` + FormatTime(e.now) + `","playedMs":150000}]}`
+	body := `{"plays":[{"playInstanceId":"r1","songId":"` + ids[0] +
+		`","playedAt":"` + FormatTime(e.now) + `"}]}`
 	e.do("POST", "/api/v1/plays", body, 200, nil)
 	_, all := e.sync(cur, "500")
 	_, paged := e.sync(cur, "3")
@@ -38,8 +38,8 @@ func TestArtistCountedOncePerPlay(t *testing.T) {
 	e := newAPI(t)
 	e.longSongs()
 	ids := e.songIDs("First")
-	body := `{"clientNow":"` + FormatTime(e.now) + `","plays":[{"playId":"r1","songId":"` + ids[0] +
-		`","clientPlayedAt":"` + FormatTime(e.now) + `","playedMs":150000}]}`
+	body := `{"plays":[{"playInstanceId":"r1","songId":"` + ids[0] +
+		`","playedAt":"` + FormatTime(e.now) + `"}]}`
 	e.do("POST", "/api/v1/plays", body, 200, nil)
 	var s struct {
 		Artists []struct{ ID string }

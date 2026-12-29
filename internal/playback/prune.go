@@ -50,8 +50,6 @@ func (s *Service) Prune(ctx context.Context) error {
 				if _, err := tx.ExecContext(ctx, "DELETE FROM queues WHERE id = ?", r.id); err != nil {
 					return err
 				}
-				s.forgetTrack(r.id)
-				ev.add(r.user, "", "queue.deleted", map[string]any{"queueId": r.id})
 				continue
 			}
 			known := map[string]bool{}
@@ -64,11 +62,11 @@ func (s *Service) Prune(ctx context.Context) error {
 			}
 			read, cur := r.version, r.currentSong()
 			gone := func(i int) bool { return !known[r.items[i]] }
-			kept, idx := dropItems(r.items, r.idx, gone) // the current item, or the next kept one
+			kept, keptIDs, idx := dropEntries(r.items, r.entryIDs, r.idx, gone)
 			if len(kept) == len(r.items) {
-				continue // kept by age only: nothing to remove
+				continue
 			}
-			if r.ranks != nil { // shuffle on: each kept item keeps its rank (§7.9.15)
+			if r.ranks != nil {
 				ranks := make([]int64, 0, len(kept))
 				for i, rk := range r.ranks {
 					if !gone(i) {
@@ -77,16 +75,23 @@ func (s *Service) Prune(ctx context.Context) error {
 				}
 				r.ranks = ranks
 			}
-			r.items = kept
+			r.items, r.entryIDs = kept, keptIDs
 			r.idx = min(idx, max(len(kept)-1, 0))
 			if r.currentSong() != cur {
 				r.pos, r.posAt = 0, now
+				r.rotatePlayInstance()
 			}
+			r.itemsVersion++
 			r.version++
 			if err := save(tx, r, read); err != nil {
 				return err
 			}
-			s.updated(ctx, tx, ev, r, true)
+			if live != nil && live.id == r.id {
+				if _, err := bumpLiveRevision(ctx, tx, r.user, now); err != nil {
+					return err
+				}
+				ev.live(r.user, true)
+			}
 		}
 		moved, err := pruneResume(tx, now, playing, ev)
 		if moved && s.St.OnCommit != nil {

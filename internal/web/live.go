@@ -34,10 +34,10 @@ func (s *Pages) liveNav(r *http.Request, u auth.User) liveNav {
 		return n
 	}
 	l, err := s.Play.Live(r.Context(), u.ID, webDevice(u))
-	if err != nil || l.Queue == nil || l.Queue.State != "playing" || l.Queue.Lease == nil || l.Queue.Now == nil {
+	if err != nil || l.Queue == nil || l.Queue.State != "playing" || l.ActivePlayer == nil || l.Queue.Now == nil {
 		return n
 	}
-	return liveNav{Playing: true, SongID: l.Queue.Now.SongID, Device: l.Queue.Lease.DeviceName, PosMs: l.Queue.PositionMsAt}
+	return liveNav{Playing: true, SongID: l.Queue.Now.SongID, Device: l.ActivePlayer.DeviceName, PosMs: l.Queue.PositionMsAt}
 }
 
 // queueTitle is a queue's title: the item at its cursor, the album name inside an album run, else the song title
@@ -120,7 +120,7 @@ func (s *Pages) liveCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 			return
 		}
 	} else {
-		in.Action, in.QueueID, in.CommandID = r.PostFormValue("action"), r.PostFormValue("queueId"), r.PostFormValue("commandId")
+		in.Action, in.QueueID = r.PostFormValue("action"), r.PostFormValue("queueId")
 		in.PlaylistID, in.AlbumID = r.PostFormValue("playlistId"), r.PostFormValue("albumId")
 		if v := r.PostFormValue("index"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
@@ -134,33 +134,29 @@ func (s *Pages) liveCommand(w http.ResponseWriter, r *http.Request, u auth.User)
 			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 				in.PositionMs = &n
 			}
-		} else if v := r.PostFormValue("position"); v != "" { // the no-JS seek: m:ss or seconds
+		} else if v := r.PostFormValue("position"); v != "" {
 			if ms, ok := parseClock(v); ok {
 				in.PositionMs = &ms
 			}
 		}
 	}
-	if in.Action == "restart" { // the finished card's Play again: back to the first item, then Play by the Play rule
+	if in.Action == "restart" {
 		idx, pos := 0, int64(0)
 		jump := playback.CommandInput{Action: "jump", Index: &idx, PositionMs: &pos}
-		if in.CommandID != "" {
-			jump.CommandID = in.CommandID + "-jump" // a repeat of the request does not go back to the start again
-		}
-		if res, err := s.Play.Command(r.Context(), u.ID, webDevice(u), jump); err != nil {
-			s.liveAnswer(w, r, u, res, err, "")
+		if res, status, err := s.Play.Command(r.Context(), u.ID, webDevice(u), jump); err != nil {
+			s.liveAnswer(w, r, u, res, status, err, "")
 			return
 		}
-		in = playback.CommandInput{Action: "play", CommandID: in.CommandID}
+		in = playback.CommandInput{Action: "play"}
 	}
-	res, err := s.Play.Command(r.Context(), u.ID, webDevice(u), in)
-	s.liveAnswer(w, r, u, res, err, "")
+	res, status, err := s.Play.Command(r.Context(), u.ID, webDevice(u), in)
+	s.liveAnswer(w, r, u, res, status, err, "")
 }
 
-// liveTransfer is POST /live/transfer: the output menu.
+// liveTransfer is POST /live/transfer: the output menu (delegates to Connect v2 transfer command).
 func (s *Pages) liveTransfer(w http.ResponseWriter, r *http.Request, u auth.User) {
 	var in struct {
 		ToDeviceID string `json:"toDeviceId"`
-		CommandID  string `json:"commandId"`
 	}
 	if isJSON(r) {
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -168,16 +164,16 @@ func (s *Pages) liveTransfer(w http.ResponseWriter, r *http.Request, u auth.User
 			return
 		}
 	} else {
-		in.ToDeviceID, in.CommandID = r.PostFormValue("toDeviceId"), r.PostFormValue("commandId")
+		in.ToDeviceID = r.PostFormValue("toDeviceId")
 	}
-	res, err := s.Play.Transfer(r.Context(), u.ID, webDevice(u), in.ToDeviceID, in.CommandID)
-	s.liveAnswer(w, r, u, res, err, in.ToDeviceID)
+	res, status, err := s.Play.Command(r.Context(), u.ID, webDevice(u), playback.CommandInput{
+		Action:     "transfer",
+		ToDeviceID: in.ToDeviceID,
+	})
+	s.liveAnswer(w, r, u, res, status, err, in.ToDeviceID)
 }
 
-// liveAnswer is the API's answer for the script, or a 303 to /queues for a form. A form post that was sent to a
-// device waits up to the result timeout for its answer, since the page cannot get it later. toDevice is the device a
-// transfer asked for: a device_offline error names it.
-func (s *Pages) liveAnswer(w http.ResponseWriter, r *http.Request, u auth.User, res *playback.CommandResult, err error,
+func (s *Pages) liveAnswer(w http.ResponseWriter, r *http.Request, _ auth.User, res *playback.CommandResponse, okStatus int, err error,
 	toDevice string) {
 	code, device := "", ""
 	var ec *playback.ErrCode
@@ -212,20 +208,15 @@ func (s *Pages) liveAnswer(w http.ResponseWriter, r *http.Request, u auth.User, 
 			json.NewEncoder(w).Encode(body)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		if okStatus == 0 {
+			okStatus = http.StatusOK
+		}
+		w.WriteHeader(okStatus)
 		json.NewEncoder(w).Encode(res)
 		return
 	}
 	if code == "device_offline" {
 		device = toDevice
-	}
-	if err == nil && res != nil && res.Outcome == "sent" {
-		if res.Target != nil {
-			device = res.Target.DeviceID
-		}
-		if ok, reason, known := s.Play.WaitCommand(r.Context(), u.ID, res.CommandID, playback.ResultWait); known && !ok {
-			code = reason
-		}
 	}
 	q := url.Values{}
 	switch code {
@@ -289,40 +280,37 @@ func (s *Pages) endOfQueue(w http.ResponseWriter, r *http.Request, u auth.User) 
 type chip struct{ Text, Class, Kind string } // Kind: the device icon
 
 func liveChip(l *playback.Live) chip {
-	if q := l.Queue; q != nil && (q.Finished || q.ItemCount == 0) { // finished or empty: just the device Play goes to
-		id, name := "", ""
-		if t := l.PlayTarget; t != nil && t.DeviceName != nil {
-			id, name = *t.DeviceID, *t.DeviceName
-		} else if lp := l.LastPlayer; lp != nil {
-			id, name = lp.DeviceID, lp.DeviceName
-		}
-		if name != "" {
+	if q := l.Queue; q != nil && (q.Finished || q.ItemCount == 0) {
+		if t := l.PlayTarget; t != nil && t.DeviceName != nil && t.DeviceID != nil {
 			kind := ""
 			for _, d := range l.Devices {
-				if d.DeviceID == id {
+				if d.DeviceID == *t.DeviceID {
 					kind = d.Kind
 				}
 			}
-			return chip{name, "paused", kind}
+			return chip{*t.DeviceName, "paused", kind}
 		}
 	}
-	if q := l.Queue; q != nil && q.Lease != nil {
-		name, kind := q.Lease.DeviceName, ""
+	if ap := l.ActivePlayer; ap != nil && l.Queue != nil {
+		name, kind := ap.DeviceName, ""
 		for _, d := range l.Devices {
-			if d.DeviceID == q.Lease.DeviceID {
+			if d.DeviceID == ap.DeviceID {
 				name, kind = d.DeviceName, d.Kind
 			}
 		}
-		if q.State == "playing" {
+		if l.Queue.State == "playing" {
 			return chip{name, "playing", kind}
 		}
 		return chip{"Paused on " + name, "paused", kind}
 	}
-	if lp := l.LastPlayer; lp != nil {
-		if lp.Online {
-			return chip{"Paused on " + lp.DeviceName, "paused", lp.Kind}
+	if t := l.PlayTarget; t != nil && t.DeviceName != nil && t.DeviceID != nil {
+		kind := ""
+		for _, d := range l.Devices {
+			if d.DeviceID == *t.DeviceID {
+				kind = d.Kind
+			}
 		}
-		return chip{lp.DeviceName + " is offline", "offline", lp.Kind}
+		return chip{"Paused on " + *t.DeviceName, "paused", kind}
 	}
 	for _, d := range l.Devices {
 		if d.Online && d.CanPlay {
@@ -336,9 +324,6 @@ func liveChip(l *playback.Live) chip {
 func playTip(l *playback.Live) string {
 	if l.PlayTarget != nil && l.PlayTarget.DeviceName != nil {
 		return "Play resumes on " + *l.PlayTarget.DeviceName
-	}
-	if l.LastPlayer != nil && l.LastPlayer.Online {
-		return "Play resumes on " + l.LastPlayer.DeviceName
 	}
 	return "Pick a device to play"
 }

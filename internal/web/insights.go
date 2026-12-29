@@ -82,18 +82,22 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 	var liveCard *queueCard
 	var cards []*queueCard
 	for _, q := range qs {
-		isLive := live.LiveQueueID != nil && *live.LiveQueueID == q.ID
+		isLive := live.Queue != nil && live.Queue.ID == q.ID
 		if q.Station != "" && !isLive {
 			continue // a DJ queue shows only while it is live (as GET /queues hides it)
 		}
-		c := &queueCard{Q: q, Leased: q.Lease != nil, Playing: q.Lease != nil && q.State == "playing"}
+		active := (*playback.ActivePlayer)(nil)
+		if isLive {
+			active = live.ActivePlayer
+		}
+		c := &queueCard{Q: q, Leased: active != nil, Playing: active != nil && q.State == "playing"}
 		ts := q.UpdatedAt
 		if q.PlayedAt != nil {
 			ts = *q.PlayedAt
 		}
 		c.Upd = s.ago(ts)
-		if q.Lease != nil {
-			c.Device = q.Lease.DeviceName
+		if active != nil {
+			c.Device = active.DeviceName
 		} else if q.PlayedBy != nil {
 			c.Device = q.PlayedBy.DeviceName
 		}
@@ -128,13 +132,13 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 		}
 		c.Strip = makeStrip(ordered, q.CurrentIndex, q.Finished)
 		c.QTitle = queueTitleFor(c.Strip)
-		c.Caption = queueCaption(q, platforms, s.Now())
+		c.Caption = queueCaption(q, active, platforms, s.Now())
 		c.List = trackList(ordered, q.CurrentIndex, q.Finished)
 		c.DJ = q.Station != ""
 		c.Empty = q.ItemCount == 0
 		c.LiveCard = isLive
-		if q.Lease != nil {
-			c.HolderKind = platforms[q.Lease.DeviceID]
+		if active != nil {
+			c.HolderKind = platforms[active.DeviceID]
 		}
 		if q.Items != nil {
 			for _, id := range *q.Items {

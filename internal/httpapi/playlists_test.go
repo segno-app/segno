@@ -281,9 +281,9 @@ func TestAPILoadLongName(t *testing.T) {
 	e := newAPI(t)
 	var pl catalog.Playlist
 	e.do("POST", "/api/v1/playlists", `{"name":"`+strings.Repeat("ü", 101)+`","songIds":["`+e.songIDs("First")[0]+`"]}`, 201, &pl)
-	a := e.command(`{"action":"load","playlistId":"`+pl.ID+`"}`, 202)
-	if a.Queue.Name != strings.Repeat("ü", 100) {
-		t.Errorf("queue name %q", a.Queue.Name)
+	a := e.command(`{"action":"load","playlistId":"`+pl.ID+`"}`, 200)
+	if a.Live.Queue.Name != strings.Repeat("ü", 100) {
+		t.Errorf("queue name %q", a.Live.Queue.Name)
 	}
 	e.do("POST", "/api/v1/live/command", `{"action":"load","playlistId":"`+pl.ID+`","name":"`+strings.Repeat("n", 101)+`"}`, 400, nil)
 }

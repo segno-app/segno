@@ -79,20 +79,21 @@ func TestQueueCaption(t *testing.T) {
 	pixel := &catalog.DeviceRef{DeviceID: "d1", DeviceName: "Pixel"}
 	pixelPlayer := &playback.PlayerRef{DeviceID: "d1", DeviceName: "Pixel"}
 	kinds := map[string]string{"d1": "phone"}
-	q := &playback.Queue{ItemCount: 17, State: "playing", Lease: &playback.Lease{DeviceID: "d1", DeviceName: "Galaxy S25"}}
-	if c := queueCaption(q, kinds, now); c.PlayingOn != "Galaxy S25" || c.Kind != "phone" || c.Text != "17 songs" {
+	q := &playback.Queue{ItemCount: 17, State: "playing"}
+	active := &playback.ActivePlayer{DeviceID: "d1", DeviceName: "Galaxy S25", ActivationKind: "play"}
+	if c := queueCaption(q, active, kinds, now); c.PlayingOn != "Galaxy S25" || c.Kind != "phone" || c.Text != "17 songs" {
 		t.Fatalf("playing: %+v", c)
 	}
 	q = &playback.Queue{ItemCount: 1, State: "paused", PlayedBy: pixelPlayer, PlayedAt: at(2 * time.Hour), UpdatedAt: *at(time.Minute)}
-	if c := queueCaption(q, kinds, now); c.Text != "1 song · Pixel · 2 hours ago" {
+	if c := queueCaption(q, nil, kinds, now); c.Text != "1 song · Pixel · 2 hours ago" {
 		t.Fatalf("paused: %q", c.Text)
 	}
 	q = &playback.Queue{ItemCount: 9, Finished: true, Station: "liked", PlayedBy: pixelPlayer, UpdatedAt: *at(time.Hour)}
-	if c := queueCaption(q, kinds, now); c.Text != "DJ · 9 songs · Finished on Pixel" {
+	if c := queueCaption(q, nil, kinds, now); c.Text != "DJ · 9 songs · Finished on Pixel" {
 		t.Fatalf("finished: %q", c.Text)
 	}
 	q = &playback.Queue{UpdatedBy: pixel, UpdatedAt: *at(-time.Hour)} // in the future: now
-	if c := queueCaption(q, kinds, now); c.Text != "Empty · Pixel · just now" {
+	if c := queueCaption(q, nil, kinds, now); c.Text != "Empty · Pixel · just now" {
 		t.Fatalf("empty: %q", c.Text)
 	}
 	for d, want := range map[time.Duration]string{30 * time.Second: "just now", 5 * time.Minute: "5 minutes ago",

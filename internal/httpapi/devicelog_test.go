@@ -67,8 +67,8 @@ func TestDeviceLogClient(t *testing.T) {
 
 	ev := mac.connect("")
 	ev.next("hello")
-	mac.must(202, "POST", "/api/v1/live/command", `{"action":"load","songIds":["`+song+`"],"target":"here"}`)
-	for _, msg := range []string{"socket open", "live command", "queue.updated", "lease granted"} {
+	mac.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":["`+song+`"],"target":"here"}`)
+	for _, msg := range []string{"socket open", "live command", "active player"} {
 		deadline := time.Now().Add(2 * time.Second)
 		for len(buf.lines(msg)) == 0 && time.Now().Before(deadline) {
 			time.Sleep(5 * time.Millisecond)

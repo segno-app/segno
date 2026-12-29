@@ -23,12 +23,12 @@ func (s *Server) queueError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.As(err, &c):
 		ext := map[string]any{}
-		title := map[string]string{"version_conflict": "The queue changed since you read it",
-			"index_mismatch": "The song is not at that index", "lease_lost": "The lease expired or was taken over"}[c.Code]
-		if c.Code == "version_conflict" || c.Code == "index_mismatch" {
-			ext["current"], ext["currentKind"] = c.Current, "queue" // contract §2.3: conflicts name their type
-		} else {
-			ext["lease"] = c.Lease
+		title := map[string]string{
+			"version_conflict": "The queue changed since you read it",
+			"index_mismatch":   "The song is not at that index",
+		}[c.Code]
+		if c.Current != nil {
+			ext["current"], ext["currentKind"] = c.Current, "queue"
 		}
 		s.problemExt(w, r, http.StatusConflict, c.Code, title, "", ext)
 	case errors.As(err, &ec):
@@ -47,8 +47,6 @@ func (s *Server) queueError(w http.ResponseWriter, r *http.Request, err error) {
 		s.problemExt(w, r, http.StatusUnprocessableEntity, "unknown_items", "Unknown songs", "", map[string]any{"ids": ui.IDs})
 	case errors.Is(err, playback.ErrNotFound):
 		s.notFound(w, r)
-	case errors.Is(err, playback.ErrPrecondition):
-		s.problem(w, r, http.StatusPreconditionRequired, "precondition_required", "Segno-Lease required", "")
 	case errors.Is(err, playback.ErrTooManyItems):
 		s.problemExt(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "Too many items", "",
 			map[string]any{"limit": playback.MaxItems})
@@ -152,29 +150,6 @@ func (s *Server) getQueue(w http.ResponseWriter, r *http.Request, p *principal) 
 		Runs  any `json:"runs,omitempty"`
 		Songs any `json:"songs,omitempty"`
 	}{q, rs, songs})
-}
-
-func (s *Server) queuePlayback(w http.ResponseWriter, r *http.Request, p *principal) {
-	lease := r.Header.Get("Segno-Lease")
-	v := int64(-1)
-	if n, present, valid := ifMatch(r); present { // contract §7.9.4: a holder write based on an older version is refused
-		if !valid {
-			s.badRequest(w, r, "If-Match", `"<version>"`)
-			return
-		}
-		v = n
-	}
-	var in playback.PlaybackInput
-	if !s.readJSON(w, r, &in) {
-		return
-	}
-	in.CommandID, in.CommandError = r.Header.Get("Segno-Command"), r.Header.Get("Segno-Command-Error") // contract §7.9.9
-	q, err := s.Play.Playback(r.Context(), p.User.ID, p.Device, r.PathValue("id"), lease, v, in)
-	if err != nil {
-		s.queueError(w, r, err)
-		return
-	}
-	s.writeQueue(w, r, http.StatusOK, q)
 }
 
 // events is GET /api/v1/events (§11.1), WebSocket only.

@@ -25,15 +25,24 @@ func presenceSetup(t *testing.T) (e *apiEnv, phone, mac *client, phoneEv, macEv 
 	phoneEv.next("hello")
 	macEv = mac.connect("")
 	macEv.next("hello")
-	if a := phone.must(202, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"target":"here"}`); a["outcome"] != "play_here" {
+	if a := phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`); a["live"] == nil {
 		t.Fatalf("load %v", a)
 	}
 	if got := playTarget(mac.must(200, "GET", "/api/v1/live", "")); got != phone.id {
 		t.Fatalf("play target before: %q", got)
 	}
 	// Past the views from before the load, so the next "here" is the phone leaving.
-	macEv.nextWhere("live.updated", func(m map[string]any) bool { return playTarget(data(m)) == phone.id })
+	macEv.nextWhere("live.updated", func(m map[string]any) bool { return playTarget(liveData(m)) == phone.id })
 	return
+}
+
+// liveData unwraps the Connect v2 live.updated payload `{ liveRevision, serverTime, live }`.
+func liveData(m map[string]any) map[string]any {
+	d := data(m)
+	if l, ok := d["live"].(map[string]any); ok {
+		return l
+	}
+	return d
 }
 
 // playTarget is the live view's play target device, "" for "here".
@@ -43,8 +52,6 @@ func playTarget(live map[string]any) string {
 	return id
 }
 
-// targetHere waits for the live.updated that moves the play target to "here" (the phone left, §7.9.7), well before
-// the 5 s presence grace would end.
 func targetHere(ev *events) {
 	ev.t.Helper()
 	timeout := time.After(2 * time.Second)
@@ -54,7 +61,7 @@ func targetHere(ev *events) {
 			if !ok {
 				ev.t.Fatal("connection closed")
 			}
-			if m["type"] == "live.updated" && playTarget(data(m)) == "" {
+			if m["type"] == "live.updated" && playTarget(liveData(m)) == "" {
 				return
 			}
 		case <-timeout:
@@ -79,7 +86,9 @@ func TestPresenceQuitEndsAtOnce(t *testing.T) {
 	_, _, mac, phoneEv, macEv := presenceSetup(t)
 	phoneEv.ws.Close(websocket.StatusCode(4000), "quit")
 	targetHere(macEv)
-	if a := mac.must(202, "POST", "/api/v1/live/command", `{"action":"play"}`); a["outcome"] != "play_here" {
+	a := mac.must(200, "POST", "/api/v1/live/command", `{"action":"play"}`)
+	ap, _ := a["live"].(map[string]any)["activePlayer"].(map[string]any)
+	if ap == nil || ap["deviceId"] != mac.id {
 		t.Fatalf("play after the phone quit: %v", a)
 	}
 }
@@ -123,7 +132,9 @@ func TestPresenceGraceOnCloseAndDrop(t *testing.T) {
 			if got := playTarget(mac.must(200, "GET", "/api/v1/live", "")); got != phone.id {
 				t.Fatalf("play target in the grace: %q", got)
 			}
-			if a := mac.must(202, "POST", "/api/v1/live/command", `{"action":"play"}`); a["outcome"] != "sent" {
+			a := mac.must(200, "POST", "/api/v1/live/command", `{"action":"play"}`)
+			ap, _ := a["live"].(map[string]any)["activePlayer"].(map[string]any)
+			if ap == nil || ap["deviceId"] != phone.id {
 				t.Fatalf("play in the grace: %v", a)
 			}
 		})
@@ -151,8 +162,8 @@ func TestPresenceLogoutUnansweredClose(t *testing.T) {
 	}
 	macEv := mac.connect("")
 	macEv.next("hello")
-	phone.must(202, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"target":"here"}`)
-	macEv.nextWhere("live.updated", func(m map[string]any) bool { return playTarget(data(m)) == phone.id })
+	phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`)
+	macEv.nextWhere("live.updated", func(m map[string]any) bool { return playTarget(liveData(m)) == phone.id })
 	phone.must(204, "POST", "/api/v1/auth/logout", "")
 	targetHere(macEv)
 	if e.srv.Play.Present(phone.id) {
@@ -210,7 +221,7 @@ func TestPresenceLoginAndRevokeEndAtOnce(t *testing.T) {
 	}
 	targetHere(macEv)
 	macEv.nextWhere("live.updated", func(m map[string]any) bool { // the sign-in's new name goes out (§7.9.17)
-		b, _ := json.Marshal(data(m)["devices"])
+		b, _ := json.Marshal(liveData(m)["devices"])
 		return strings.Contains(string(b), `"Renamed"`)
 	})
 	for range phoneEv.ch { // ends when Segno has closed the connection

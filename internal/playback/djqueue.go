@@ -89,9 +89,7 @@ func djPlan(ctx context.Context, db q, r *row, now int64) (djResume, error) {
 	return p, nil
 }
 
-// dropItems removes the items drop selects; the cursor stays on its item, or goes to the first kept item after it
-// (the returned index is len(kept) when none follows). Segno's drops share it: Prune, Skip Album and Dislike,
-// the DJ switch (BP-CONN-34).
+// dropItems removes the items drop selects along with their parallel entryIDs.
 func dropItems(items []string, idx int, drop func(int) bool) ([]string, int) {
 	kept := make([]string, 0, len(items))
 	at := 0
@@ -105,6 +103,27 @@ func dropItems(items []string, idx int, drop func(int) bool) ([]string, int) {
 		kept = append(kept, it)
 	}
 	return kept, at
+}
+
+func dropEntries(items, entryIDs []string, idx int, drop func(int) bool) ([]string, []string, int) {
+	kept := make([]string, 0, len(items))
+	keptIDs := make([]string, 0, len(entryIDs))
+	at := 0
+	for i, it := range items {
+		if drop(i) {
+			continue
+		}
+		if i < idx {
+			at++
+		}
+		kept = append(kept, it)
+		if i < len(entryIDs) {
+			keptIDs = append(keptIDs, entryIDs[i])
+		} else {
+			keptIDs = append(keptIDs, newEntryID())
+		}
+	}
+	return kept, keptIDs, at
 }
 
 // parkedAlbums are the albums still to play (the current one and those after it) in the user's DJ queues of other
@@ -145,26 +164,24 @@ func (s *Service) dropDisliked(ctx context.Context, user, station, album string)
 		}
 		albums := albumIDs(ctx, tx, r.items)
 		drop := func(i int) bool { return albums[i] != nil && *albums[i] == album }
-		items, idx := dropItems(r.items, r.idx, drop)
+		items, eids, idx := dropEntries(r.items, r.entryIDs, r.idx, drop)
 		if len(items) == len(r.items) {
 			return nil
 		}
 		read := r.version
 		moved := r.idx < len(r.items) && drop(r.idx)
 		if idx >= len(items) {
-			items, idx, moved = []string{}, 0, true
+			items, eids, idx, moved = []string{}, []string{}, 0, true
 		}
 		if moved {
 			r.pos = 0
+			r.rotatePlayInstance()
 		}
-		r.items, r.idx, r.ranks = items, idx, nil
+		r.items, r.entryIDs, r.idx, r.ranks = items, eids, idx, nil
+		r.itemsVersion++
 		r.version++
 		if err := save(tx, r, read); err != nil {
 			return err
-		}
-		s.updated(ctx, tx, ev, r, true)
-		if moved {
-			s.forgetTrack(r.id) // its song is gone from the queue: the next switch tracks anew
 		}
 		s.info("station dislike parked", "queue", r.id, "station", station, "album", album)
 		return nil

@@ -10,8 +10,8 @@ import (
 	"segno/internal/playback"
 )
 
-// Segno Connect (contract §7.9): the live view, commands, edits, the output menu
-// and save-as-playlist. Segno decides where playback happens; clients send what the user did.
+// Segno Connect v2 HTTP endpoints: GET /live, POST /live/command, PATCH /live/playback,
+// POST /live/edit, and POST /live/save-as-playlist.
 
 func (s *Server) live(w http.ResponseWriter, r *http.Request, p *principal) {
 	l, err := s.Play.Live(r.Context(), p.User.ID, p.Device)
@@ -27,12 +27,25 @@ func (s *Server) liveCommand(w http.ResponseWriter, r *http.Request, p *principa
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	res, err := s.Play.Command(r.Context(), p.User.ID, p.Device, in)
+	res, status, err := s.Play.Command(r.Context(), p.User.ID, p.Device, in)
 	if err != nil {
 		s.queueError(w, r, err)
 		return
 	}
-	s.writeJSON(w, r, http.StatusAccepted, res)
+	s.writeJSON(w, r, status, res)
+}
+
+func (s *Server) livePlayback(w http.ResponseWriter, r *http.Request, p *principal) {
+	var in playback.PlaybackPatch
+	if !s.readJSON(w, r, &in) {
+		return
+	}
+	ack, err := s.Play.PatchPlayback(r.Context(), p.User.ID, p.Device, in)
+	if err != nil {
+		s.queueError(w, r, err)
+		return
+	}
+	s.writeJSON(w, r, http.StatusOK, ack)
 }
 
 func (s *Server) liveEdit(w http.ResponseWriter, r *http.Request, p *principal) {
@@ -46,26 +59,6 @@ func (s *Server) liveEdit(w http.ResponseWriter, r *http.Request, p *principal) 
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, res)
-}
-
-func (s *Server) liveTransfer(w http.ResponseWriter, r *http.Request, p *principal) {
-	var in struct {
-		ToDeviceID string `json:"toDeviceId"`
-		CommandID  string `json:"commandId"`
-	}
-	if !s.readJSON(w, r, &in) {
-		return
-	}
-	if in.ToDeviceID == "" {
-		s.badRequest(w, r, "toDeviceId", "required")
-		return
-	}
-	res, err := s.Play.Transfer(r.Context(), p.User.ID, p.Device, in.ToDeviceID, in.CommandID)
-	if err != nil {
-		s.queueError(w, r, err)
-		return
-	}
-	s.writeJSON(w, r, http.StatusAccepted, res)
 }
 
 func (s *Server) saveAsPlaylist(w http.ResponseWriter, r *http.Request, p *principal) {
@@ -88,6 +81,6 @@ func (s *Server) saveAsPlaylist(w http.ResponseWriter, r *http.Request, p *princ
 			s.queueError(w, r, err)
 			return
 		}
-		s.playlistError(w, r, err) // name and song checks of the playlist create
+		s.playlistError(w, r, err)
 	})
 }

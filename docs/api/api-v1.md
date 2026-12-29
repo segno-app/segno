@@ -19,9 +19,9 @@ to this server. There is **no OpenSubsonic compatibility, no Subsonic auth and n
 
 ### 1.2 Goals
 
-- G1. One live queue per user shown on every device, with Segno applying all edits and deciding who plays (Segno-made
-  leases, never hard locks; Segno Connect, §7.9).
-- G2. Handoff and take-over between devices within about 3 s, without polling.
+- G1. One live queue per user shown on every device, with Segno applying all edits and deciding which single device is
+  the active player (single-step Segno Connect, §7.9).
+- G2. Instant handoff and take-over between devices without polling.
 - G3. A local library index that stays current through a change feed; no manual sync and no full re-download.
 - G4. One round trip where a client would otherwise need N (`include=`, the change feed, waveform batches).
 - G5. Media data computed once on the server: waveforms in the v2 format of §6.6, accent and window colours, cover
@@ -63,9 +63,7 @@ web remote and the web player (§7.9.14); per-device transcode policy on the ser
 | `If-Match: "<version>"` | Optimistic concurrency on queues and playlists (§7.4). |
 | `If-Range`, `Range` | Media (§6). |
 | `Idempotency-Key: <uuid>` | Safe retry of `POST` creates and of a playlist append (§2.8). |
-| `Segno-Lease: <leaseId>` | The lease holder's playback writes (§7.5). |
 | `Segno-Device: installId=…; name=…; platform=…; model=…; app=…; appName=…; appVersion=…; kind=…; player=…` | The calling device, on every authenticated request and on sign-in (§7.9.17). Every device fact comes only from this header. |
-| `Segno-Command`, `Segno-Command-Error` | A target's confirmation or refusal of a routed command (§7.9.9). |
 
 | Response header | Use |
 |---|---|
@@ -103,15 +101,15 @@ All errors are `application/problem+json` (RFC 9457) with a stable `code`:
 | `nothing_to_play` | 404 | Auto-DJ station with no album to play even after its fallbacks, i.e. every album is in `exclude` (§10.1). |
 | `version_conflict` | 409 | `If-Match` mismatch. `current`: the full current resource; `currentKind` names its type: `"queue"` or `"playlist"`. Clients MUST treat `412` the same. |
 | `index_mismatch` | 409 | `409`: a playback write or live command names a song that is not at its index (§7.6, §7.9.5, §7.9.6), with `current`. |
-| `lease_lost` | 409 | The caller's lease expired or was taken over. `lease` (current, or null). |
-| `no_player` | 409 | A play, load or switch from a device that cannot play, while the last player is offline, cannot play any more or none has played yet (§7.9.7). `devices`. |
-| `device_offline` | 409 | `POST /live/transfer` to a device without a connection (§7.9.7). `devices`. |
+| `not_active` | 409 | The caller is not the current active player of the live queue (§7.6). |
+| `no_player` | 409 | A play, load or switch from a device that cannot play, while no playable online device is available (§7.9.7). `devices`. |
+| `device_offline` | 409 | `transfer` command to a device without an active presence connection (§7.9.7). `devices`. |
 | `single_release` | 409 | `load` or edit with `order` `newest`/`best` for an artist with fewer than two own albums (§7.9.15). |
 | `cursor_expired` | 410 | Change-feed cursor older than the log (§5.1). |
 | `payload_too_large` | 413 | Over a limit in `/server` `limits`, or over the 2 MiB request body. `limit`. |
 | `range_not_satisfiable` | 416 | Media Range outside the resource. |
 | `unknown_items` | 422 | Ids that do not exist. `ids: [...]`. |
-| `precondition_required` | 428 | A write that needs `If-Match` or `Segno-Lease` came without it. |
+| `precondition_required` | 428 | A write that needs `If-Match` came without it. |
 | `rate_limited` | 429 | `Retry-After`. Too many failed sign-ins from this address (§3.1). |
 | `unavailable` | 503 | A transcode that is still being produced (§6.3), or a song file that changed on disk and is being scanned again (§6.1). `Retry-After`. |
 | `internal` | 500 | An error in the server; its log has the details. |
@@ -143,7 +141,7 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
 ### 2.6 Versioning
 
 - `GET /server` (§3.6) lists in `apiVersions` the version numbers of this contract that the server speaks. The current
-  number is 1. It is not the `v1` in the path: every path starts with `/api/v1`, whatever the numbers are.
+  number is 2. It is not the `v1` in the path: every path starts with `/api/v1`, whatever the numbers are.
 - Segno adds a number when apps can come to depend on something new. It removes a number when apps built for that number
   no longer work. The numbers in the list are consecutive, and the list is never empty.
 - Segno and its apps are released separately. An app knows the one number it was built for and looks for it in the list.
@@ -181,8 +179,7 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
   as success.
 - `POST` creates and `POST /playlists/{id}/songs` accept `Idempotency-Key`; the server keeps `(userId, key) → response`
   for 24 hours and replays it. Same key with a different body → `invalid_request`.
-- `POST /live/command`, `/live/edit` and `/live/transfer` are idempotent per `commandId` for 30 s (§7.9.5).
-- `POST /plays` is idempotent per `(deviceId, playId)` (§9).
+- `POST /plays` is idempotent per `(userId, playInstanceId)` (§9).
 
 ### 2.9 Transport and efficiency
 
@@ -308,7 +305,7 @@ installs. Until the admin exists, `POST /auth/login` answers `401`.
 `GET /api/v1/health` (no auth, `Cache-Control: no-store`, never blocked by a scan):
 
 ```json
-{ "status": "ok", "serverTime": "2026-11-08T10:15:30.123Z", "apiVersions": [1] }
+{ "status": "ok", "serverTime": "2026-11-08T10:15:30.123Z", "apiVersions": [2] }
 ```
 
 `status`: `ok` | `starting` | `shuttingDown`. Always `200` so the time is readable. `apiVersions`: the contract versions
@@ -322,10 +319,10 @@ push connection (§11) the client needs no health polling.
   "id": "6f0c2c8e-6c4b-4d0e-9b8a-2d1f3a9c7e11",
   "name": "Living room",
   "software": { "name": "segno", "version": "0.1.0" },
-  "apiVersions": [1],
+  "apiVersions": [2],
   "features": { "transcode": 1, "accents": 1, "windowColors": 1 },
   "push": { "heartbeatMs": 25000 },
-  "connect": { "resultTimeoutMs": 6000 },
+  "connect": { "heartbeatMs": 30000, "activeTtlMs": 70000 },
   "transcode": { "formats": ["opus"] },
   "covers": { "sizes": [192, 472, 960, 1440], "version": "rend0001" },
   "accents": { "fallback": { "algorithm": "segno-artwork-accent", "version": 2, "kind": "brand", "color": "#2B7A82", "raw": "#47949C", "…": "…" } },
@@ -343,8 +340,8 @@ push connection (§11) the client needs no health polling.
   from this list rather than assume a fixed one; any other size is served as the next size in the list (§6.5).
   `covers.version` is the renderer version (§6.5). Without ImageMagick `covers.sizes` is `[]`, there is no `version`,
   and only `size=original` is served.
-- `push.heartbeatMs` is the push ping interval (§11.1); `connect.resultTimeoutMs` is how long Segno waits for a target's
-  command result (§7.9.9).
+- `push.heartbeatMs` is the push ping interval (§11.1); `connect.heartbeatMs` (30 s) and `connect.activeTtlMs` (70 s)
+  are the active player's heartbeat interval and ownership TTL (§7.5).
 - `accents.fallback` is the brand colour's Accent object for objects without a cover (§6.7), and
   `windowColors.fallback` the WindowColors object for them (§6.9).
 - `limits`: `pageSize` is the largest `limit` of offset lists and the change feed (§2.5), `playsPerUpload` the most
@@ -921,7 +918,7 @@ per channel.
    none. While its contrast to `ground` is under 3, mix it with `ink` by 0.12, at most 12 times.
 7. Round to 8 bits per channel.
 
-## 7. Queues, leases, playback state
+## 7. Queues, active player, playback state
 
 ### 7.1 Queue object
 
@@ -929,8 +926,12 @@ per channel.
 |---|---|---|
 | `id` | string | `q_…`. |
 | `name` | string | 1–100 chars; need not be unique. Without `name`, `load` takes the name of the album, playlist or artist, cut to 100. |
-| `items` | string[] | Song ids in order; duplicates allowed; max 10 000. Omitted in summaries. |
-| `albumIds` | (string\|null)[] | With `items`: parallel to `items`, each item's album id or `null` for a missing song (§7.9.15). |
+| `itemsVersion` | int | Monotonic entry-list version, starting at 1; increments only when `entries` changes (edits, shuffle, station refill/prune). |
+| `entries` | `[{entryId, songId, albumId?, durationMs?}]` | Ordered queue entries with stable `entryId`s; duplicates allowed; max 10 000. Omitted on slim `live.updated` broadcasts when `itemsOmitted` is true. |
+| `itemsOmitted` | bool | `true` on slim `live.updated` frames when `entries` are omitted (clients re-fetch `GET /live` only when `itemsVersion` advances). |
+| `playback` | `{entryId, songId, index, positionMs, playInstanceId}`\|null | Authoritative current playback pointer. `playInstanceId` is a server-generated UUID rotated on every new song start and used to deduplicate `POST /api/v1/plays`. `null` on an empty queue. |
+| `items` | string[] | Additive display field parallel to `entries` (`entries[i].songId`). Omitted in summaries and slim broadcasts. |
+| `albumIds` | (string\|null)[] | Additive display field parallel to `entries`, each item's album id or `null` for a missing song (§7.9.15). |
 | `runs` | QueueRun[] | Only with `fields=runs`: `items` as album blocks and single songs, see below. |
 | `itemCount` | int | Always present. |
 | `currentIndex` | int | 0-based; 0 for an empty queue. |
@@ -944,10 +945,9 @@ per channel.
 | `station` | string | The station id when a station feeds the queue (§10.1); absent on a plain queue. |
 | `playlistId` | string | The playlist the queue was loaded from (`load {playlistId}`, §7.9.5); absent on any other queue. Kept through edits, and when the playlist is deleted later (it then names a playlist that no longer exists). Clients show such a queue as that playlist as a whole (its name is the queue's `name`), whatever album runs it holds. |
 | `now` | object\|null | The current song's display block (§7.9.3). |
-| `version` | int | From 1; +1 on every change except heartbeats and lease renewals (§7.3). |
+| `version` | int | From 1; +1 on every queue change except position-only heartbeats (§7.3). |
 | `updatedAt`, `updatedBy` | timestamp, `{deviceId, deviceName}` | Last write by a device. |
-| `playedAt`, `playedBy` | timestamp\|null, `{deviceId, deviceName, kind}`\|null | Last playback write by the lease holder, see below. Both `null` until the queue is first played. `kind` is the device's kind as on `lastPlayer` (§7.9.17), from what Segno last stored for that id, also offline or signed out; `null` when Segno has no device row for the id (after `segno token revoke`, revoke or delete on the Devices page; `lastPlayer.kind` is never null and shows `"other"` then). |
-| `lease` | Lease\|null | The current player. |
+| `playedAt`, `playedBy` | timestamp\|null, `{deviceId, deviceName, kind}`\|null | Last playback write by the active player, see below. Both `null` until the queue is first played. `kind` is the device's kind as on `devices[]` (§7.9.17), from what Segno last stored for that id, also offline or signed out; `null` when Segno has no device row for the id. |
 | `createdAt`, `createdBy` | timestamp, `{deviceId, deviceName}` | |
 
 **playedAt / playedBy** answer "where did I last listen": `updatedAt` cannot, since it also moves when
@@ -995,23 +995,26 @@ their place: consecutive missing items form one run `{"albumId": null, "start": 
 ]
 ```
 
-**Lease**: `{ "leaseId": "ls_…", "deviceId": "…", "deviceName": "…", "grantedAt": "…", "expiresAt": "…", "renewMs":
-30000 }`. `leaseId` is returned only to its holder; others see `null`. `renewMs` is the holder's heartbeat interval
-(§7.9.4).
+**ActivePlayer** (on `GET /live` and `live.updated`): `{ "deviceId": "…", "deviceName": "…", "expiresAt": "…", "activationKind": "play" | "transfer" }`, or `null` when nothing is actively playing. `activationKind` is `"transfer"` when ownership moved via `transfer`, and `"play"` otherwise.
 
 **Live position**: while `playing`, position = `positionMs + (serverNow − positionAt)`, capped at the song's duration.
-Clients extrapolate; the holder corrects with heartbeats.
+Clients extrapolate; the active player corrects with heartbeats.
 
 ### 7.2 Endpoints
 
-Only Segno creates queues (`live/command load`, `new`); edits go through `/live/edit`, the station through
-`load {stationId}` (§7.9). There is no `POST`, `PUT` or `PATCH /queues`.
+Only Segno creates queues (`live/command load`, `new` / `new_queue`); edits go through `live/command` (`edit_insert`,
+`edit_remove`, `edit_move`) or `/live/edit`, and stations through `load {stationId}` (§7.9). There is no `POST`, `PUT`
+or `PATCH /queues`.
 
 | Method, path | Purpose |
 |---|---|
+| `GET /api/v1/live` | Full live snapshot (`liveRevision`, `serverTime`, `queue` with `entries[]`, `activePlayer`, `devices`, `playTarget`, `endOfQueue`, `nowPlayingAlbumId`). |
+| `POST /api/v1/live/command` | Single-step playback, transfer, load, switch, edit, repeat, shuffle and station commands (§7.9.5). |
+| `PATCH /api/v1/live/playback` | The active player's position heartbeats, track advances, seeks and pause/stop reports (§7.6). |
+| `POST /api/v1/live/edit` | Queue entry edits (`append`, `playNext`, `insert`, `remove`, `move`, §7.9.6). |
+| `POST /api/v1/live/save-as-playlist` | Save a queue as a playlist (§7.9.15). |
 | `GET /api/v1/queues` | Summaries (no `items`), last played first: by `playedAt` desc, a queue never played by its `updatedAt`. `ETag` = hash of all `(id, version)`. `fields=items` adds items, `fields=runs` adds `runs` (§7.1); both may be given (`fields=items,runs`). On queue endpoints `fields=` only adds, the one exception to §2.9's selecting rule. With `runs` the ETag also covers the runs (album names and covers change without a new queue version). DJ queues (§10.1) are left out; `station=all` includes them (any other `station` value is `400`). |
 | `GET /api/v1/queues/{id}` | One queue; `include=songs` adds `songs: {songId: Song}`, a map unlike the arrays of albums and playlists, because a queue may hold the same song twice. `fields=runs` adds `runs` (§7.1). The `ETag` stays the version; with `include=songs` or `fields=runs` the answer is never `304`. |
-| `PATCH /api/v1/queues/{id}/playback` | The holder's small position/state updates (§7.6). |
 
 Queue contents change only through Segno: `/live/edit`, `live/command` (`load`, `new`, `skipAlbum`, `dislike`, `shuffle`)
 and the station refill (§7.9). A client never hits a queue limit; Segno deletes old queues itself (the daily retention and
@@ -1026,62 +1029,76 @@ stays in `items` as missing until it is shown again; it is never removed from qu
 
 ### 7.3 Version rules
 
-`version` increments on create (Segno's `load`, `new`), every change Segno makes to the queue (`/live/edit`, the
-`live/command` writes, station refill, removing forgotten songs), playback writes of kind `seek`, `track`, `state`, lease
-grant, move, release, revoke and expiry. It does **not** increment on renewals or `heartbeat`, which only move
-`positionMs`, `positionAt` and `lease.expiresAt`; a `304` stays valid while only those move.
-
-`updatedBy` changes only on writes by a device, `updatedAt` on those and when Segno appends or prunes station albums. Expiry is a server action: it bumps `version` without touching
-`updatedBy`, so a client can tell "another device changed it" from "the server noticed I vanished" (§12.2).
+- `liveRevision` is a monotonic per-user integer starting at 1. It increments on every live state change (commands,
+  edits, track changes, seeks, pause/stop, active-player changes, active-player expiry, queue deletion, station refill).
+  It does **not** increment on position-only heartbeats (same queue, same entry/index, `state == "playing"`, not
+  finished, not released), which broadcast nothing.
+- `itemsVersion` starts at 1 on each queue and increments only when the queue's entry list changes (edits, shuffle,
+  station refill/prune, removing forgotten songs).
+- `version` increments on create and every queue mutation except position-only heartbeats. `updatedBy` changes only on
+  writes by a device.
 
 ### 7.4 Optimistic concurrency
 
-- The queue ETag is `"<version>"`; `If-Match` names the version the write is based on.
-- One check per write; mismatch → `409 version_conflict` with `current`. No server-side merge.
-- Two writes with the same `If-Match` MUST NOT both succeed.
+- The queue ETag is `"<version>"`; `If-Match` on playlists names the version the write is based on (`409 version_conflict`
+  with `current` on mismatch).
+- Live Connect writes serialize per user on the server and order client updates strictly by `liveRevision`: clients
+  ignore any snapshot whose `liveRevision` is older than the highest revision already applied.
 
-### 7.5 Leases (no hard locks)
+### 7.5 Active player (no hard locks)
 
-A lease says "this device plays this queue now"; it is not a lock. Segno grants, moves and revokes every lease; clients
-never acquire, renew or release one with a call of their own, and there are no `lease.*` events. Timing (the 70 s TTL
-and each lease's `renewMs`), heartbeats, the paused holder, expiry and release: §7.9.4; transfer and play here: §7.9.7.
+At most one device per user is the **`activePlayer`** at a time. There are no separate lease IDs, `Segno-Lease` headers,
+or 2-phase provisional handoffs:
+- `activePlayer` is set immediately by `POST /api/v1/live/command` (`play`, `transfer`, `claim`, `load`, `switch`).
+- While playing, the active player sends a heartbeat via `PATCH /api/v1/live/playback` every `connect.heartbeatMs`
+  (30 s), extending `activePlayer.expiresAt` to `now + connect.activeTtlMs` (70 s).
+- Pausing, stopping (`release: true` / `finished: true`), explicit app quit (WebSocket close `4000`), logout, or 70 s
+  without a heartbeat clears `activePlayer` and pauses the live queue at its extrapolated position. Expiry never sends a
+  separate `stop` command; a superseded or expired active player learns it is no longer active from `live.updated` or
+  `409 not_active` on its next `PATCH /api/v1/live/playback`.
 
-### 7.6 Playback writes (small updates)
+### 7.6 Playback writes
 
-`PATCH /api/v1/queues/{id}/playback`
+`PATCH /api/v1/live/playback`
 
 ```json
-{ "kind": "track", "cause": "next", "currentIndex": 4, "songId": "so_5", "positionMs": 0, "state": "playing", "release": false, "finished": false }
+{
+  "queueId": "q_1",
+  "state": "playing",
+  "entryId": "e_7Hk2",
+  "songId": "so_5",
+  "index": 4,
+  "positionMs": 0,
+  "playInstanceId": "93fffb40-…",
+  "cause": "auto",
+  "finished": false,
+  "release": false
+}
 ```
 
-| `kind` | Who | Effect |
-|---|---|---|
-| `heartbeat` | holder | Sets `positionMs`, `positionAt = now`, renews. No version bump, no event. Every `renewMs` while playing. |
-| `seek` | holder | Position jump. Version +1. |
-| `track` | holder | New `currentIndex` + `songId` (+ `positionMs`) and the required `cause` (below). Version +1. |
-| `state` | holder | `playing` / `paused` / `stopped`; optional `release`; `finished: true` only with `stopped`. `paused` ends the lease (§7.9.4). Version +1. |
-
-- Only the lease holder writes playback (§7.9.4). Every write carries `Segno-Lease` (else `428`); `409 lease_lost` if the
-  lease is not theirs (a holder back after its lease ran out: §7.9.4). `If-Match` is optional: with it, a write based on
-  an older version gets `409 version_conflict` with `current`. A write may carry `Segno-Command` and
-  `Segno-Command-Error` (§7.9.9).
-- Required: `positionMs` for `heartbeat` and `seek`, `state` for `state`, `currentIndex` and `cause` for `track`; without
-  them the write is `400 invalid_request` and a `Segno-Command` on it is not taken.
-- Only `track` moves the current item: `currentIndex` on another kind may be left out, and one that is not the queue's is
-  `400`. To guard such a write, send `songId` alone: it is compared with the current item.
-- `songId` with `currentIndex` MUST equal `items[currentIndex]`, else `409 index_mismatch` with `current` (catches a skip
-  on a list another device just replaced), also when `currentIndex` lies past the end of the list. Without
-  `songId` such an index is `400`.
+- Only the current `activePlayer` of the live queue may write (`409 not_active` otherwise). No `Segno-Lease` header is
+  used; caller identity comes from the authenticated device token.
+- `queueId` (optional when matching the live queue; mismatch → `409 not_active`).
+- `state`: `"playing"` | `"paused"` | `"stopped"` (required).
+  - `"paused"` or `"stopped"` (or `release: true` / `finished: true`) clears `activePlayer`, bumps `liveRevision`, and
+    broadcasts `live.updated`.
+- `entryId` / `index` / `songId`: when advancing to a different item, the server resolves `entryId` (or `index` validated
+  against `songId`, `409 index_mismatch` on mismatch), updates `playback`, rotates `playInstanceId` (or adopts the
+  caller's supplied `playInstanceId`), triggers station refill/prune and album resume updates as needed, bumps
+  `liveRevision`, and broadcasts `live.updated`.
+- Position-only heartbeat (same item, `state == "playing"`, not finished, not released, `seek` not set): updates
+  `positionMs`, `positionAt`, and `activePlayer.expiresAt`, without bumping `liveRevision` or broadcasting
+  `live.updated`.
 - `positionMs` is clamped to `[0, durationMs]`.
-- `cause` says why the track changed: `auto` (the song ended and the player went on, repeat all included), `next`,
-  `previous` or `jump` (the user, by hand, here or by a routed command), `repeat` (repeat one started the same song
-  again), `resume` (the player re-reports the current item after a takeover or play here, also at 0:00). Missing or
-  another value: `400 invalid_request` on `cause`. Segno reads it for the station skip rule (§7.9.5) and play counts
-  (§7.9.13); it never guesses the cause from positions.
-- Response `200` + `ETag` + Queue. Event `queue.updated` (not for heartbeats).
+- `cause`: optional track-change cause (`auto`, `next`, `previous`, `jump`, `repeat`, `resume`), used for the station
+  left-early skip rule (§7.9.5).
+- Response `200`:
 
-Client guidance: `state` on play/pause/stop, `track` on each track change, `seek` on a user seek, `heartbeat` every 30 s
-while playing.
+```json
+{ "liveRevision": 14, "itemsVersion": 3, "expiresAt": "2026-11-23T18:03:10.000Z" }
+```
+
+(`expiresAt` is `null` when the write cleared `activePlayer`, e.g. on pause or stop.)
 
 ### 7.7 Finished queues
 
@@ -1125,30 +1142,36 @@ affected.
 
 #### 7.9.1 Availability
 
-Connect is part of API v1 and always there. `GET /server` carries
-`connect: {resultTimeoutMs}` (§7.9.9).
+Connect v2 is part of API contract version 2 (`apiVersions: [2]`). `GET /server` carries
+`connect: { "heartbeatMs": 30000, "activeTtlMs": 70000 }` (§3.6).
 
 #### 7.9.2 Time and position
 
 - Every event envelope carries `serverTime`, the time the frame was written to the socket, next to `at`
   (`{id, type, at, serverTime, data}`; §11.2).
-- Every Queue (and QueueSummary) carries `positionMsAt`: `positionMs` extrapolated to when the object was rendered
+- Every Queue carries `positionMsAt`: `positionMs` extrapolated to when the object was rendered
   (`positionMs + (render time − positionAt)` while `state` is `playing`, capped at the song's duration). A client draws
   the progress bar from `positionMsAt` at `serverTime` and advances it locally while playing.
 
 #### 7.9.3 The live view: `GET /live` and `live.updated`
 
-`GET /api/v1/live` → `200`. The event `live.updated` (to all the user's devices) has the same object as `data`.
+`GET /api/v1/live` → `200` (always includes full `entries[]`). The event `live.updated` (to all the user's devices)
+wraps the snapshot as `{ "liveRevision", "serverTime", "live" }`, omitting `entries[]` (`itemsOmitted: true`) on slim
+playback/state updates unless the queue's entry list changed.
 
 ```json
 {
-  "liveQueueId": "q_1",
+  "liveRevision": 7,
+  "serverTime": "2026-11-23T17:40:03.200Z",
   "queue": {
-    "id": "q_1", "name": "Kind of Blue", "items": ["so_1", "so_2"], "albumIds": ["al_1", "al_1"], "itemCount": 2,
+    "id": "q_1", "name": "Kind of Blue",
+    "itemsVersion": 1,
+    "entries": [{ "entryId": "e_1", "songId": "so_1", "albumId": "al_1", "durationMs": 562000 }],
+    "itemsOmitted": false,
+    "playback": { "entryId": "e_1", "songId": "so_1", "index": 0, "positionMs": 61000, "playInstanceId": "93fffb40-…" },
+    "items": ["so_1", "so_2"], "albumIds": ["al_1", "al_1"], "itemCount": 2,
     "currentIndex": 0, "positionMs": 61000, "positionAt": "2026-11-23T17:40:00.000Z", "positionMsAt": 64200,
     "state": "playing", "version": 7,
-    "lease": { "leaseId": null, "deviceId": "d_phone", "deviceName": "Pixel", "grantedAt": "…", "expiresAt": "…",
-               "renewMs": 30000 },
     "now": {
       "songId": "so_1", "title": "So What", "artistName": "Miles Davis", "artistId": "ar_1", "year": 1959,
       "albumId": "al_1", "albumName": "Kind of Blue",
@@ -1156,6 +1179,8 @@ Connect is part of API v1 and always there. `GET /server` carries
       "durationMs": 562000, "albumRating": 4, "albumStarredAt": null, "songRating": 0, "songStarredAt": null
     }
   },
+  "activePlayer": { "deviceId": "d_phone", "deviceName": "Pixel", "expiresAt": "2026-11-23T17:41:10.000Z",
+                    "activationKind": "play" },
   "devices": [
     { "deviceId": "d_phone", "deviceName": "Pixel", "platform": "android", "app": "segno-android",
       "appName": "Segno for Android", "kind": "phone", "online": true, "isHolder": true, "canPlay": true,
@@ -1163,376 +1188,128 @@ Connect is part of API v1 and always there. `GET /server` carries
     { "deviceId": "d_mac", "deviceName": "Mac", "platform": "macos", "app": "segno-macos", "appName": "Segno for Mac",
       "kind": "laptop", "online": true, "isHolder": false, "canPlay": true, "lastSeenAt": "2026-11-23T18:02:10.000Z" }
   ],
-  "playTarget": { "deviceId": "d_phone", "deviceName": "Pixel", "reason": "lastPlayer" },
-  "resumeWindowEndsAt": null,
-  "lastPlayer": { "deviceId": "d_phone", "deviceName": "Pixel", "platform": "android", "kind": "phone", "online": true,
-    "state": "playing", "since": "2026-11-23T17:39:58.000Z" },
+  "playTarget": { "deviceId": "d_phone", "deviceName": "Pixel", "reason": "activePlayer" },
   "endOfQueue": { "stationId": "liked", "name": "Liked" },
   "nowPlayingAlbumId": "al_1"
 }
 ```
 
-- `queue`: a full Queue (with `items`, `now`, `positionMsAt`, `lease`), or `null` when the user has none yet. `leaseId`
-  is null in `live.updated` (one object for all devices); in `GET /live` the holder sees its own `leaseId`, everyone else
-  null. Segno grants it in a command answer or `queue.command` (§7.9.4).
-- `now`: the song at `items[currentIndex]`, or null for an empty queue. User data is read at render time.
-- `station`: the station id when the live queue is a DJ queue (§10.1); absent on a plain queue, never `null`.
+- `liveRevision`: monotonic per-user integer. Clients discard any snapshot with `liveRevision < lastSeenRevision`.
+- `queue`: the live Queue (with `entries[]` on `GET /live` and structural `live.updated`, or `itemsOmitted: true` on slim
+  playback/state `live.updated`), or `null` when the user has none yet.
+- `activePlayer`: the single device currently playing the live queue (`deviceId`, `deviceName`, `expiresAt`,
+  `activationKind`), or `null` when paused/stopped.
 - `devices`: the user's signed-in devices, most recently seen first, without the web session (`admin-web-<user id>`).
-  `online` = present (§7.9.7). `isHolder` = holds the live queue's lease. `app`, `appName`, `kind` and `canPlay`: the
-  device info (§7.9.17).
-- `lastPlayer`: the device that played the live queue last, also when it is offline, with what it is doing now. Display
-  only: the Play rule (§7.9.7) does not read it.
-  - `state`: `playing` (it holds the lease and the queue plays; `online` false = Segno has not heard from it for 5 s, it
-    may still be playing), `paused` (playback stopped on purpose: a pause, a stop or release, from the device or routed
-    to it), or `dropped` (Segno ended its lease while the queue was playing: no write within the lease TTL, or a routed
-    start it never answered; the device may come back, §7.9.4).
-  - `since`: when it entered that state (for `dropped` the expiry, not the moment the connection went).
-  - Kept after its lease expires and while it is offline, until another device plays, or the live queue is finished,
-    cleared (no items, e.g. after `new`) or deleted; then `null` until a device plays. Also `null` before anyone played
-    and when there is no live queue. It never says `playing` unless that device holds a playing lease now.
-- `endOfQueue`: the station Segno switches to when this queue runs out (§7.9.12), `{stationId, name}`, or `null` when
-  nothing follows: the setting is Stop, the live queue is a DJ queue, repeat is on, or the queue is already
-  finished. One exception: a queue that just finished keeps it while the end-of-queue switch is under way, and gets
-  `null` when that switch fails or is reverted (§7.9.12, event order). Read-only; it changes with the setting (web) and
-  with the live queue, each sending `live.updated`.
-- `nowPlayingAlbumId`: the album of the live queue's current whole-album run while it plays or is paused inside the
-  resume window, else `null`. The album Continue Listening leaves out and Recently Played marks as playing;
-  clients read it and keep no rule of their own.
-- `playTarget`: where Play goes now (§7.9.7). `reason: "lastPlayer"` names a device (it may no longer hold the lease).
-  `reason: "here"` (ids null) means whoever presses Play. `resumeWindowEndsAt` is set while the play target is paused
-  inside its window.
+- `endOfQueue`: `{stationId, name}` when a station follows a plain live queue, else `null` (§7.9.12).
+- `nowPlayingAlbumId`: the album of the live queue's current whole-album run while it plays, else `null`.
 
 **Sent:**
 - right after `hello` on every connection, including after `resync`;
-- after every write to the live queue (edits, playback writes except heartbeats, lease grant, move, release, revoke,
-  expiry);
-- when the live queue changes;
-- when a device connects or disconnects;
-- when a resume window ends;
-- when an album rating changes the `now` block.
+- after every state-changing write to the live queue (commands, edits, track changes, seeks, pause/stop, active-player
+  changes, active-player expiry);
+- when the live queue changes, a device connects/disconnects, or an album rating changes `now`.
 
-Heartbeats and renewals do not send it.
+Position-only heartbeats do not bump `liveRevision` and do not broadcast `live.updated`.
 
-A client renders the live view from `live.updated` alone, plus `userdata.updated` for ratings shown elsewhere.
-`queue.created`/`queue.updated`/`queue.deleted` stay only where other screens need them (the Queues list). The holder's
-stop signal is `queue.command {action: "stop", reason}` (§7.9.8). `now` stays on the Queue object because it is cheap.
+#### 7.9.4 Live queue and active player
 
-#### 7.9.4 Live queue, leases and the last player
-
-- **The live queue** is:
-  1. the queue whose lease is held;
-  2. else the queue Segno last made live (`load`, `new`, `switch`, a grant);
-  3. else the user's most recently written queue.
-
-  Segno stores it.
-- **Only Segno creates queues** (`load`, `new`), and it always makes the new queue live in the same step. Clients never
-  create queues.
-  - The previous queue stays in the Queues list; `switch` back to it is the only undo.
-  - **One DJ queue per station:** `load {stationId}` continues the station's queue and creates one only when the
-    station has none (§10.1). An album, playlist or song `load` never writes into it.
-- **Segno grants every lease**, either to the caller in a command answer (`outcome: play_here`, with `lease.leaseId`) or
-  to the target in `queue.command` (with `lease`, sent only to that device).
-  - Every grant revokes any other holder of that queue at once. The old holder gets `queue.command {action: "stop",
-    reason: resumed_elsewhere | transferred}`. That includes a DJ queue on `load {stationId}`/`switch`: no second
-    device can keep holding it.
-  - When the live queue changes (`load`, `switch`), Segno moves the holder's lease to the new queue and sends the new
-    `leaseId`.
-  - There are no client lease endpoints. Renewal is the holder's heartbeat; a `paused` write or
-    `PATCH …/playback {release: true}` ends it.
-- **The holder writes only playback**: `PATCH …/playback` with `Segno-Lease` (track, seek, state, heartbeat). Clients
-  never write queue items: edits go through `/live/edit`, Play-something through `load`, and the station refill is
-  Segno's.
-- **Lease TTL is explicit.**
-  - Every lease Segno grants (in a `play_here` answer or in `queue.command`) carries `expiresAt` and `renewMs`; the TTL
-    is 70 s after the holder's last write: two heartbeat intervals plus 10 s, so one lost heartbeat
-    never ends it.
-  - A playing holder sends a heartbeat every `renewMs`, whatever the track length.
-  - Segno expires a lease at its `expiresAt`, on a timer, not lazily on the next read or write. It logs each expiry and
-    sends `live.updated` at once, so viewers deliberately show the device as "last seen" and not as still playing. An
-    expiry never sends `stop`, to an online or an offline holder (below).
-- **A pause ends the lease** (one rule for all apps):
-  - While playing, the holder sends a heartbeat every `renewMs` (above).
-  - To pause, it writes `{kind: state, state: paused}`. That write ends its lease (as `release` does); the answer has
-    `lease: null`. The queue stays paused, and Segno keeps the device as **last player** (`lastPlayer.state: paused`)
-    for the resume window. `playTarget` stays that device. A `pause` command that Segno applies itself (the holder is
-    not present) ends the lease the same way.
-  - While paused the device holds no lease and writes nothing: its own Next, seek or edit is a `live/command`, as from
-    any controller.
-  - To resume (its own Play button, or a routed `play`), the device sends `live/command {play}` or receives
-    `queue.command play`. Either way it gets a fresh lease from Segno (`play_here` in the answer, or `lease` in the
-    command). A device sends its own Play only after its paused write is answered, so the late pause cannot end the
-    lease the Play got. Only a write that says `paused` ends the lease: a seek or a track write on the paused queue
-    after a routed `play` keeps it.
-  - `release` is for end of queue (stopped, finished), app quit and sign-out. On quit the app then closes its push
-    connection with `4000` "quit", so it is offline at once (§7.9.7).
-- **A holder that comes back after its lease ran out**: a device whose lease ran out (no write for more than the
-  lease TTL, online or not) keeps playing locally. Segno expires the lease, pauses the queue at its
-  extrapolated place, marks `lastPlayer.state: dropped` if the holder was playing, and does **not** send `stop`, to any
-  holder. On the device's next playback write with that same `leaseId`, Segno **gives the lease back** (the same
-  `leaseId`, renewed, the queue `playing` again if it was) and applies the write as usual. That write is a grant: it
-  steps the version and is published (`queue.updated`, `live.updated`), also when it is a heartbeat, which otherwise
-  moves no version and sends no event (§7.6). `If-Match` is checked as in §7.6 except that the expiry's own version step
-  does not count (anything else written since, such as another device's `pause`, `next` or edit, gives
-  `409 version_conflict` with `current`, and the lease comes back on the write based on it). Conditions: the queue is
-  still the live queue, nobody holds a lease on any of the user's queues, and nobody else played this queue since (its
-  `playedBy` is still the device). Otherwise the write is `409 lease_lost`. While a transfer waits on the queue (§7.9.7)
-  there is no lease return either: the returning device gets `409 lease_lost` and the transfer wins. The memory of the
-  expired lease is per server run (a Segno restart forgets it).
-  **Grant elsewhere**: while a device plays without a lease, Segno may grant a lease to another device (play here, a
-  routed start to another device, a transfer, `load` from another device). Every online device other than the grantee
-  whose expired lease is still remembered gets `stop` with `leaseId` = that expired lease and the grant's reason
-  (`resumed_elsewhere`, `transferred`; `new_queue` when the grant is on another queue), so two devices never play at once.
-  The grant forgets every remembered expired lease of the user, the grantee's own and offline devices' too: an offline
-  device gets nothing and `409 lease_lost` on return, with no later stray stop, and a device's own old lease cannot come
-  back after it got a new one.
-  **Other ends**: wherever Segno stops the holder of a lease, it also ends a remembered expired lease that the action
-  makes impossible to restore: the online device gets the same `stop` with `leaseId` = the expired lease, and the memory
-  is forgotten. `new`, a `switch` to an empty queue and a `load` nobody plays: `new_queue`; sign-out, device revoke or
-  login again: `signed_out`; deleting the queue: `queue_deleted`.
-  **Counting across an expiry**: if the lease comes back, the returning write credits the time as if there had been no
-  expiry (the usual bounds: forward progress, at most the elapsed time plus slack; a track change at most the rest of the
-  song), for play counts (§7.9.13). A lease that expires and never comes back credits nothing.
-- **Last player** (persisted): two things are kept apart. The **Play rule** reads the stored last player and when the
-  live queue stopped playing (the resume window's start, set the same way for a pause and for an expiry, kept until
-  another device plays). The **display**, `lastPlayer` in the live view, adds `state` (`playing`, `paused`, `dropped`)
-  and `since`, and is shown until another device plays or the live queue is finished or cleared.
-- **Conflicts name their type.** `409 version_conflict` carries `current` (the full Queue, with `items`) and
-  `currentKind: "queue"`; playlist conflicts carry `currentKind: "playlist"` (§2.3). A
-  client never re-sends its own list on a conflict.
+- **The live queue** is the queue stored in `live_state` (updated by `load`, `new`/`new_queue`, `switch`), falling back
+  to the user's most recently played/updated queue.
+- **Only Segno creates queues** (`load`, `new` / `new_queue`), making the new queue live in the same step.
+- **Single-step ownership:** there are no lease IDs, no resume windows, no provisional 2-phase transfers, and no
+  `stop` commands. When `activePlayer.deviceId` changes to another device (or becomes `null`), the previous player stops
+  immediately on `live.updated` (or on `409 not_active` from `PATCH /api/v1/live/playback`), and the new active player
+  starts playing immediately from `queue.playback` / `queue.positionMsAt`.
+- **Heartbeat and TTL:** while playing, the active player sends `PATCH /api/v1/live/playback` every 30 s
+  (`connect.heartbeatMs`). After 70 s (`connect.activeTtlMs`) without a write, Segno pauses the live queue at its
+  extrapolated position, clears `activePlayer`, bumps `liveRevision`, and broadcasts `live.updated`.
+- **Pause, quit and sign-out:** pausing (`PATCH /api/v1/live/playback { state: "paused" }` or `POST /live/command {
+  action: "pause" }`), stopping (`finished: true` / `release: true`), closing the push socket with `4000` ("quit"), or
+  signing out clears `activePlayer` immediately.
 
 #### 7.9.5 Commands: `POST /api/v1/live/command`
 
-Body `{ "action": "…", …, "target"?: "here", "commandId"?: "c_42" }`. All commands act on the live queue. `commandId` is
-the client's id (Segno makes one if missing, longer than 64 bytes, not `[A-Za-z0-9_-]`, or already pending for another
-command; the answer's `commandId` is the one to match `command.done`/`command.failed` against).
+Body `{ "action": "…", … }`. All commands act on the live queue (except `load`, `new`/`new_queue`, `switch`, which can
+create or select one).
 
-**A repeat is answered, not carried out again**. HTTP stacks send a request again when the connection drops
-before the answer. The same device, `commandId` and body within 30 s of the first answer, or while the first request
-still runs, get the first one's answer, with `queue` and `lease` as they are now: `next` moves on once, `append` adds
-once. A repeat of a `play_here` whose lease has ended meanwhile (another device plays, or the queue was paused) is
-answered `applied` without a lease, so the caller does not start. This holds for `/live/command`, `/live/edit` and
-`/live/transfer`. So every press takes a new `commandId`, and only a retry of that press reuses it. A refused request is
-not remembered, except `409 no_player`, after which a `load` or `switch` has made its queue live (§7.9.7). Segno keeps
-this in memory: a restart in between forgets it.
-
-Answer `202`:
-
-```json
-{ "commandId": "c_42", "queueId": "q_1", "outcome": "play_here",
-  "target": { "deviceId": "d_car", "deviceName": "Pixel (Android Auto)" },
-  "lease": { "leaseId": "ls_…", "deviceId": "d_car", "deviceName": "…", "grantedAt": "…", "expiresAt": "…",
-             "renewMs": 30000 },
-  "queue": { "…": "full Queue" } }
-```
-
-`outcome`:
-- `sent`: delivered to the target as `queue.command`; wait for `live.updated`. The answer carries `queue` only for a
-  sent `load`, `switch`, transfer, `skipAlbum` or `dislike` (a new or changed queue); a sent `next`, `previous`, `seek`,
-  `jump`, `pause` or `play` answers without it (the live queue is unchanged until the holder writes);
-- `play_here`: you got the lease (in `lease`); play `queue.now` now, from `queue.positionMs`: the place Segno wrote down
-  with this grant, so nothing of the song is left out. `queue.positionMsAt` is allowed too; it leaves out the time since
-  the grant, which was not heard;
-- `applied`: Segno wrote the queue and nobody needs to act;
-- `ignored`: reserved, never sent.
-
-**`target: "here"`** (optional on `play`, `load`, `switch`) forces `play_here`: an explicit "play on this device", one
-call, not routed (Android Auto and other car starts). Without it, the Play rule (§7.9.7) decides, and so it does for a
-device with `canPlay: false`: it never gets `play_here`, so its `target` is ignored.
+Responses:
+- **`200 { "live": Live }`**: the command was applied immediately on the server. The caller receives the full updated
+  `Live` snapshot (including `entries[]`) and all devices receive `live.updated`.
+- **`202 { "sent": true, "liveRevision": N }`**: a remote playback control (`next`, `previous`, `seek`, `jump`) was
+  forwarded as `queue.control` to the currently online `activePlayer` (which applies it locally and reports back via
+  `PATCH /api/v1/live/playback`).
 
 | action | body | What Segno does |
 |---|---|---|
-| `play` | `target?` | Play rule: `sent` to the play target (with a fresh lease if it has none), else `play_here`. Empty live queue: `400 empty_queue`. A user who has no queue at all yet: `404 not_found`, as for every command except `load`, `new` and `switch` |
-| `pause` | | holder present: `sent`; a present device that plays on after its lease expired (§7.9.4): `sent` to it, and its paused write with the old lease ends the lease; otherwise Segno writes paused at the live position, ends the lease and forgets an expired one (`applied`); nothing plays: `applied` |
-| `next`, `previous` | | holder online: `sent`; else Segno moves the index, position 0 (`applied`). `next` at the end: `400 end_of_queue` (with repeat `all`: to the first item). **Previous rule** (routed and Segno-applied alike): restart the song if more than 3 s have played or it is the first item, else go to the previous item |
-| `seek` | `positionMs` | as `next` |
-| `jump` | `index`, `songId?`, `positionMs?` | as `next`; `songId` not at `index` (also `index` past the end): `409 index_mismatch`; `index` past the end without `songId`: `400` |
-| `load` | one of `albumId`, `playlistId`, `artistId`, `songIds`, `stationId`; with `artistId`: `order` (`discography` \| `newest` \| `best`) and `shuffle?`; `index?`, `positionMs?`, `name?`, `target?` | `artistId`: the artist menu (Play / Play newest / Play best), built by Segno (§7.9.15). `albumId`/`playlistId`: when the user has a **plain queue** of that album or playlist (its items are the album's or playlist's songs now, in order; not shuffled; not leased by another device; finished or not), Segno switches to the newest such queue at `index`/`positionMs` (default the first song at 0:00), exactly as `switch` does: the same queue id, no `queue.created`. Otherwise, and for `songIds`, Segno **creates a new queue** with that list (a playlist's carries its `playlistId`, §7.1) and makes it live in the same step (the previous one stays in the Queues list); `stationId`: Segno switches to the station's DJ queue at its place as `switch` does (stale albums dropped, a long break restarts the song, refilled; created with two albums when the station has none; §10.1). The playing device's lease moves to it; then the Play rule: `sent` (`switch`, or `load` when that DJ queue is live already) or `play_here`; the live DJ queue while it plays, or with nothing to change, is `play`. Nothing to put in it (an empty album or playlist, a song list without playable songs): `400 empty_queue`; an artist without own albums to play: `404 not_found` (§7.9.15); nothing changes |
-| `new` | `name?` | Segno creates an empty queue and makes it live (Clear / New Queue); the previous one stays in the Queues list. The playing device gets `stop {reason: "new_queue"}` but stays last player for the window. `applied` |
-| `switch` | `queueId`, `index?`, `positionMs?`, `target?` | that queue (Queues list) becomes live and Segno moves the lease to it; then the Play rule: `sent` (`switch`) or `play_here`. To the queue that is live already, without `index`/`positionMs`, it is `play` (the holder keeps its place). To an empty queue: it becomes live like `new` (the playing device gets `stop {reason: "new_queue"}` and stays last player for the window), `applied` |
-| `skipAlbum` | | live queue is a DJ queue (else `400 not_station`): drop the current album from the queue, its played tracks too (every item of it, also parts split off by an edit), jump to the first item after the current run at 0:00, append one album (`skipped`); `sent` (`load`) or `applied` |
-| `dislike` | `albumId?` | the dislike on the live station, then every item of that album leaves the queue (played ones too, also an album named in `albumId` that is not playing); the cursor moves to the first item after the current album's run at 0:00 when that album was the current one, else stays on the same item; one album is appended, without `skipped` |
-| `shuffle` | `on` | shuffle mode of the live queue (§7.9.15): Segno reorders the items after the current one; `off` restores the original order. The current song stays current. `applied`; the holder gets `items` |
-| `repeat` | `mode`: `off` \| `all` \| `one` | repeat mode of the live queue (§7.9.15). `applied`; shown in `live.updated`; an online holder (also the sender) gets `queue.command {action: "items", version}` |
+| `play` | `target?` | Starts playback. When `activePlayer` is already online and playing, keeps it; when caller can play (or `target: "here"`), caller becomes `activePlayer` (`activationKind: "play"`); a non-player (`canPlay: false`) activates the last online playable device or returns `409 no_player`. Empty queue: `400 empty_queue`. |
+| `pause` | | Pauses the live queue at its extrapolated position and clears `activePlayer`. Always `200 { live }`. |
+| `transfer` | `toDeviceId` | Immediately sets `toDeviceId` as `activePlayer` (`activationKind: "transfer"`) at the extrapolated position. Returns `400 cannot_play` if `toDeviceId` has `canPlay: false`, `409 device_offline` if not online (unless transferring to self). Always `200 { live }`. |
+| `claim` | `queueId?`, `entries?`, `index?`, `positionMs?`, `state?` | Offline-to-online claim: lets a playable device adopt the live queue (or upload its offline queue) and become `activePlayer`. Always `200 { live }`. |
+| `next`, `previous` | | When an online `activePlayer` is playing (and is not the caller, or is a remote controller), forwards `queue.control` and returns `202 { sent: true, liveRevision }`. Otherwise Segno advances/rewinds the live queue directly (`200 { live }`). `next` at the end with repeat `off`: `400 end_of_queue`. |
+| `seek` | `positionMs` | Same routing as `next`: `202` `queue.control` to online `activePlayer`, else applied directly (`200 { live }`). |
+| `jump` | `index` or `entryId`, `songId?`, `positionMs?` | Same routing as `next`; `songId` mismatch at `index` returns `409 index_mismatch` with `current`. |
+| `load` | one of `albumId`, `playlistId`, `artistId`, `songIds`, `stationId`; with `artistId`: `order` (`discography` \| `newest` \| `best`) and `shuffle?`; `index?`, `positionMs?`, `name?`, `target?` | Reuses a plain matching album/playlist queue, continues a station's DJ queue (§10.1), or creates a new queue and makes it live, activating the target player (`200 { live }`). Empty source: `400 empty_queue`; unknown artist: `404 not_found`. |
+| `new` / `new_queue` | `name?` | Creates an empty live queue and clears `activePlayer` (`200 { live }`). |
+| `clear` | | Empties the current live queue and clears `activePlayer` (`200 { live }`). |
+| `switch` | `queueId`, `index?`, `positionMs?`, `target?` | Switches the live queue to `queueId` and activates the target player (`200 { live }`). Switching to an empty queue clears `activePlayer`. |
+| `skipAlbum` | | Live DJ queue only (else `400 not_station`): drops the current album, advances to the next album at 0:00, records `skipped`, and appends a fresh album (`200 { live }`). |
+| `dislike` | `albumId?` | Records a station dislike on the live DJ queue, drops the album from the queue, and appends a replacement without recording a skip (`200 { live }`). |
+| `shuffle` / `set_shuffle` | `on` (bool) | Reorders items after the current one (`on: true`) or restores original rank order (`on: false`), bumping `itemsVersion` (`200 { live }`). |
+| `repeat` / `set_repeat` | `mode`: `off` \| `all` \| `one` | Updates repeat mode (`200 { live }`). |
+| `edit_insert`, `edit_remove`, `edit_move` | same fields as `/live/edit` | Applies a live queue edit via `/live/command`, bumping `itemsVersion` (`200 { live }`). |
 
-**Station refill is Segno's** (§10.1). When the current item enters the last queued album (a holder track write, Segno's
-own `next`/`jump`), and in a station start's own write when it continues on the last album, Segno picks with `exclude` =
-the queue's albums (and leaves out the albums parked in the user's other DJ queues, §10.1) and appends the album.
-Clients never append station albums themselves. The same write also applies the other station rules (all Segno's,
-decided from playback):
-- **Prune:** albums already played are removed. The current album (with its earlier parts split off by an edit, and
-  what lies between) and the next one stay. The holder gets `items`.
-- **Left early = skipped:** an album the user leaves by hand inside the DJ queue (a `track` write with `cause` `next`,
-  `previous` or `jump`, §7.6) before its last track, with fewer than half its tracks heard ("heard" = counted as a
-  play, §7.9.13), is recorded as `skipped` on that station, which doubles its cooldown (§10.1). A track change with
-  `cause` `auto`, `repeat` or `resume`, and leaving the DJ queue for another queue, are no skip. `dislike` never records
-  a skip. Only a whole album is recorded: one split by an edit (its items in the queue not all in this run) or queued
-  in part (fewer items than the station queues of it) never is.
-- **Edits:** a DJ queue is edited with `/live/edit` like any other (§7.9.6); it stays the station's queue and the DJ
-  stays on. When an edit leaves the current item in the last album run, the same write appends the station's next
-  album (not one the list held before the edit); an edit that leaves the queue empty leaves it empty (the next start
-  of the station begins fresh, §10.1). An edit never prunes. Songs added by hand count as their album for the rules above.
+**Station refill is Segno's** (§10.1). When the current item enters the last queued album (on a `PATCH /live/playback`
+track advance, Segno-applied `next`/`jump`, edit, or station start), Segno appends the next album and prunes already-played
+albums in the same transaction, bumping `itemsVersion`. An album left early by hand (`cause` `next`, `previous` or
+`jump` before its last track with fewer than half its tracks heard) is recorded as `skipped`.
 
 #### 7.9.6 Edits: `POST /api/v1/live/edit`
 
-No `If-Match`. Segno applies the edits in order, each on the newest list. The current song stays current: its index moves
-with it. If the current song is removed, the item now at that index becomes current, at position 0. Answer
-`200 {commandId, queueId, outcome, target, queue}`. The holder, if present (also when it made the
-edit), gets `queue.command {action: "items"}`. The edit is done when the answer comes: `items` is a notice, not a command
-to confirm (§7.9.9).
+No `If-Match`. Segno applies edits in order, bumps `itemsVersion` and `liveRevision`, and keeps the current song current
+(its `entryId` stays stable as its index shifts). Answer `200 { "live": Live, "queue": Queue }` (plus `live.updated`
+with full `entries[]` to all devices).
 
 | `op` | body | effect |
 |---|---|---|
 | `append` | `songIds`, or `artistId` with `order?`, `shuffle?` | at the end |
 | `playNext` | `songIds`, or `artistId` with `order?`, `shuffle?` | after the current item |
 | `insert` | `songIds`, or `artistId` with `order?`, `shuffle?`; and `at`, `songId?` | before index `at` (0…itemCount) |
-| `remove` | `from`, `count?`, `songIds?`; or `indices`, `songIds?` | `indices` refer to the list before the edit |
-| `move` | `from`, `at`, `songId?`; or `indices`, `at`, `songIds?` | the item ends up at index `at`; with `indices`, the items there move as one block in their list order, the first of them ending up at index `at` |
+| `remove` | `from`, `count?`, `songIds?`; or `indices`, `songIds?`; or `entryIds` | removes the matching entries |
+| `move` | `from`, `at`, `songId?`; or `indices`, `at`, `songIds?`; or `entryId`, `at` | moves item(s) as one block to index `at` |
 
-**Group move**: `move` with `indices` (entries of the list before the edit, any order, each once; e.g. a
-whole album or a selection) moves them as one block, kept in their list order, so that the first of them ends up at index
-`at` (0 … itemCount − count) and the others follow it. It is one change: one `version` step, one `queue.updated`, one
-`queue.command {action: "items"}` to the holder. The current song stays current with its position, also when it is in
-the block. `from` is the same as `indices: [from]` (with `songId` as its guard). `400` for `from` together with
-`indices`, `songIds` with `from` or `songId` with `indices`, a negative index or one given twice, `songIds` not one
-per index, and `at` below 0; an index past the end or `at` above itemCount − count is `400` without a guard and
-`409 index_mismatch` with one (index guards below); `409 index_mismatch` when `songIds` (in the order of `indices`) do
-not match the list. Example, the album at 4–5 to the front:
-`{ "op": "move", "indices": [4, 5], "at": 0, "songIds": ["so_5", "so_6"] }`.
+Index guards (`songId` / `songIds`) return `409 index_mismatch` with `current` if the list changed. Unknown songs return
+`422 unknown_items`. Adding an artist (`artistId` + `order` + `shuffle`) uses the same ordering and errors as `load`.
 
-**Index guards**: `songIds` on `remove` (in the same order as `from…from+count−1` or `indices`) and on `move` with
-`indices`, `songId` on `move` (the song at `from`), and `songId` on `insert` (the song now at index `at`, the one the
-new songs go in front of, or `""` for `at` = itemCount, the end) are optional. If they don't match the list, the answer
-is `409 index_mismatch` with `current`, as for `jump`. An index past the end of the list (also `from` + `count`, and
-`at` of that edit) with a guard is the same `409`: the guarded song is not there. Without a guard it is `400`, as is a
-negative index for every list. `422 unknown_items` for unknown songs. Example, two drops sent within one round trip, the
-second written against the list before the first: `{ "op": "insert", "at": 3, "songId": "so_8", "songIds": ["so_20"] }`
-lands only while `so_8` is still at index 3; otherwise `409 index_mismatch`, and the client places the drop again on
-`current`.
+#### 7.9.7 Play rule and device transfer
 
-**Add an artist**: `append`, `playNext` and `insert` take exactly one of `songIds` or `artistId`. With
-`artistId`, Segno adds the songs that `load {artistId, order, shuffle}` would put in its new queue, in the same order,
-from the same code (§7.9.15: the artist as album artist, `order` `discography` (default) \| `newest` \| `best`,
-`shuffle: true` = those songs shuffled flat). Only the songs: the queue's name and its shuffle and repeat modes stay as
-they are (with shuffle mode on, the added songs get the next ranks, as any added songs; so a shuffled add stays in its
-shuffled order when shuffle mode is later turned off, unlike `load`). `order` and `shuffle` without `artistId` are
-ignored. Errors are `load`'s, checked in its order: `404 not_found` for an unknown artist; `409 single_release` for
-`newest`/`best` when the artist has fewer than two own albums (also for an unknown `order` then); `400` for an unknown
-`order`; `404 not_found` for an artist without own albums (one who is never an album artist). `400` for `artistId`
-together with `songIds` (even `[]`) and for `artistId` on `remove` or `move`. Example:
+- **Presence:** a device is online while it has an open WebSocket connection or within the 5 s reconnect grace period.
+  Explicit app quit (close code `4000`) and sign-out/revocation clear presence and release `activePlayer` immediately.
+- **Play target:**
+  - If `activePlayer` is already online and playing, `play` / `load` / `switch` (without `target: "here"`) keeps that
+    `activePlayer`.
+  - Otherwise, a playable caller (`canPlay: true`) becomes `activePlayer` immediately (there is no cross-device resume
+    window).
+  - A non-player caller (`canPlay: false`, e.g. the web Queues remote) activates the last online playable device, or
+    receives `409 no_player { devices }` if none is online.
+- **Output menu (`action: "transfer"`):** `POST /api/v1/live/command { "action": "transfer", "toDeviceId": "…" }` moves
+  `activePlayer` to `toDeviceId` in a single atomic write (`activationKind: "transfer"`). Returns `400 cannot_play` if
+  the target cannot play, or `409 device_offline { devices }` if offline.
+
+#### 7.9.8 `queue.control` (to the active player's socket only)
+
+When another device sends `next`, `previous`, `seek`, or `jump` while an online `activePlayer` is playing, Segno sends
+a fire-and-forget `queue.control` event to the `activePlayer` and answers the sender `202 { sent: true, liveRevision }`:
 
 ```json
-POST /api/v1/live/edit
-{ "op": "append", "artistId": "ar_7", "order": "newest", "commandId": "c_add" }
-
-200 { "commandId": "c_add", "queueId": "q_2", "outcome": "applied", "target": null,
-      "queue": { "…": "full Queue, the artist's songs at the end of items" } }
+{ "type": "queue.control", "data": { "queueId": "q_1", "control": { "action": "seek", "positionMs": 45000 } } }
 ```
 
-#### 7.9.7 Play rule and output menu
+Supported `control.action` values: `next`, `previous`, `seek` (`positionMs`), `jump` (`index` and/or `entryId`,
+`positionMs`). There is no `queue.command`, no `Segno-Command` confirmation header, and no `command.done`/`command.failed`
+events; the `activePlayer` applies the control locally and reports the resulting state via `PATCH /api/v1/live/playback`,
+which broadcasts `live.updated`.
 
-**Play target** = the last player while it is online, has `canPlay: true` and either holds the lease (in any state), or
-is paused less than the resume window (default 10 minutes, `resume_window_minutes` in the config file;
-`resumeWindowEndsAt` in the live view). **Presence** is one rule for everything Segno decides: a device is present
-(`online`) while it has an open push connection or one that ended less than 5 s ago. The Play rule, routing of commands
-and transfers, `online` in the live view and the Device object all use it: a reconnect does not move the target to
-"here" and back, and the device going offline is sent in `live.updated` only once the 5 s have passed. A command sent to
-a device inside those 5 s waits in the event window (§11.1) and reaches it when it reconnects, or the sender gets
-`no_answer` (§7.9.9). Two ends have no 5 s: a push connection the client closes with code `4000` (the app quits, §11.1),
-and a sign-out (logout, a new login for the device, device revoke on the Devices page; Segno closes the connection with
-`1008` "signed out"). Then the device is offline at once, also when its connection had already ended, and `live.updated`
-goes out right away. Otherwise Play plays on the presser. A presser that cannot play (the web or any `canPlay: false`
-device, §7.9.17) never gets `play_here`: its Play goes to the last player when online, else `409 no_player`. A `load`,
-`switch` or station start answered `409 no_player` has still made its queue live (nobody plays it); a device that held
-the lease on the previous live queue loses it and gets `stop {reason: "new_queue"}`, so the live queue and the lease
-never split.
-
-**The one play-here path**: playing on *this* device is always a `202` with `outcome: play_here` and the lease in the
-answer. That covers:
-- Play when the rule says "here";
-- any command with `target: "here"`;
-- the output menu's "this device";
-- a paused last player's own resume.
-
-Any other holder loses the lease in the same call and gets `queue.command {action: "stop", reason: "resumed_elsewhere"}`
-(`transferred` when it came from the output menu).
-
-**Output menu:** `POST /api/v1/live/transfer {toDeviceId, commandId?}`.
-- **Yourself:** `202 {outcome: play_here, lease, queue}`, the same as `play {target: "here"}`. The old holder is dropped
-  without waiting for it to pause: it gets `queue.command {action: "stop", reason: "transferred"}` and stops.
-- **Another online device that can play** (the music never stops because a target did not start): Segno sends it
-  `queue.command {action: "takeover", lease, playback}` with a **new** lease and the current extrapolated place →
-  `202 {outcome: sent}`. The old holder **keeps its lease and plays on** until the target confirms: its first write with
-  the new lease (`PATCH …/playback` with `Segno-Lease`; `If-Match` is not checked on that write), or `Segno-Command` for
-  the takeover. Then the lease moves, the old holder gets `queue.command {action: "stop", reason: "transferred"}`, its
-  writes get `lease_lost`, and the sender gets `command.done`. Without a confirmation within `resultTimeoutMs` (6 s)
-  the new lease is dropped, the old holder keeps playing, the target gets `stop {reason: "transfer_cancelled"}` with that
-  lease (it may have started without managing to confirm; not when it holds a lease by then), and the sender gets
-  `command.failed {reason: "no_answer"}`. A newer transfer replaces a pending one (its sender gets
-  `command.failed {reason: "superseded"}` at once, its target `stop {reason: "transfer_cancelled"}` unless the new
-  transfer goes to it too). `pause`, `load`, `new`, `switch`, a play here, "this device", a routed grant to another
-  device, or the holder's own `paused` write (`state` or `track`) on a queue that was playing, while a transfer waits,
-  cancel it, after the command's own checks: the target gets `stop {reason: "transfer_cancelled"}` (not when it sent
-  the command itself), the sender `command.failed {reason: "superseded"}`, and a late confirmation gets
-  `lease_lost`. A play here, "this device" or a routed grant **to the target itself** completes the transfer instead: no
-  `stop` to the target, the sender gets `command.done`, the target plays with the lease of that grant, and a write with
-  the takeover's lease gets `lease_lost`. To the device that already holds the lease: `applied`.
-- **A device that is not present:** `409 device_offline {devices}`. A device that cannot play (§7.9.17): `400
-  cannot_play`. Not one of the user's devices: `400 invalid_request`.
-
-#### 7.9.8 `queue.command` (to the target's sockets only)
-
-```json
-{ "type": "queue.command", "data": { "commandId": "c_42", "queueId": "q_1", "action": "load", "version": 31,
-  "args": { "index": 0, "positionMs": 0 }, "lease": { "leaseId": "ls_…", "…": "…" }, "playback": null,
-  "from": { "deviceId": "d_mac", "deviceName": "Mac" }, "expiresAt": "2026-11-23T18:02:20.000Z" } }
-```
-
-- `version`: the queue version Segno wrote for the command, when it wrote one. Read at least that version.
-- `lease`: present when Segno granted or moved the target's lease. Use that `leaseId` from now on.
-- The target ignores a command whose `expiresAt` is before the envelope's `serverTime` (a replay after a reconnect;
-  5 s, 1 s less than `resultTimeoutMs`, so a target never acts on a command already reported `no_answer`).
-
-| action | the target does |
-|---|---|
-| `stop {reason, leaseId}` | stop playing at once; the lease is gone. `reason`: `resumed_elsewhere`, `transferred`, `expired` (only the end-of-queue revert's, §7.9.12), `signed_out`, `new_queue`, `transfer_cancelled`, `queue_deleted`; the same reasons stop a device whose remembered expired lease the action ends (§7.9.4). `leaseId`: the lease taken away, or null; a device that holds a different lease by now ignores the stop |
-| `play` | play (with `lease`) |
-| `pause` | pause: a paused write, which ends its lease (§7.9.4) |
-| `next`, `previous`, `seek {positionMs}`, `jump {index, songId?, positionMs?}` | like a local press, then the usual `PATCH …/playback`. `jump` carries `songId` when the sender gave one (§7.9.5): when the target's own list has another song at `index` (an edit it has not read yet), it reads the queue first and plays the item Segno has there |
-| `load {index, positionMs}` | read the queue, play `index` at `positionMs` |
-| `items` | read the queue, keep playing the current song (its index may have moved); nothing to confirm |
-| `switch {index, positionMs}` | read the new queue (`queueId`, with `lease`), play `index` at `positionMs` |
-| `takeover {playback}` | play `playback` (`currentIndex`, `songId`, `positionMs`) with `lease` |
-
-Every action except `pause` means "keep or start playing". A target never pauses or releases while it carries out `load`,
-`switch`, `items` or `takeover`.
-
-#### 7.9.9 Command result
-
-The target confirms each command with the header **`Segno-Command: <commandId>`** on the write that carries it out: the
-`PATCH …/playback` it makes, or a heartbeat if nothing else changes. Segno then sends `command.done {commandId, by}` to
-the sender and logs it. The `live.updated` of the write that carries out a command goes out before its `command.done`. A
-confirmation by a heartbeat sends no `live.updated`, unless it confirms a takeover, and `command.failed` can come before
-the `live.updated` that follows it. On a connection without `since`, or after `resync`, `command.done` can arrive before
-the first `live.updated`. A target that cannot carry it out sends the header on a `PATCH …/playback {kind: heartbeat, positionMs}`
-together with `Segno-Command-Error: <reason>` (e.g. `song_unavailable`); Segno sends `command.failed {commandId, reason,
-by}`. With no confirmation within `resultTimeoutMs` (6 s), Segno sends `command.failed {reason: "no_answer"}`.
-There is no retry. `items` and `stop` need no confirmation: Segno does not wait for them, and a holder sends no write
-just to answer one. A routed **play, load or switch** that granted the target a lease and got no answer also takes that
-lease back and leaves the queue paused, as for `cannot_play` below; a target that wrote with the lease meanwhile keeps
-it. The sender shows "Pixel did not respond"; the live view stays truthful from `live.updated`.
-
-**`cannot_play`**: a device that cannot start playback (e.g. asleep) refuses a routed start with
-`Segno-Command: <id>` and `Segno-Command-Error: cannot_play` on a heartbeat with the lease it was given, then stops its
-player:
-- a **takeover** (transfer): that write does not confirm it. Segno drops the new lease, the old holder keeps its lease
-  and plays on (no `stop`), the sender gets `command.failed {reason: "cannot_play"}`, everyone `live.updated`; the write
-  is answered `409 lease_lost`.
-- a routed **play, load or switch**: Segno takes the lease back from that device and leaves the queue paused at its
-  place, sends `command.failed {reason: "cannot_play"}` and `live.updated`. Any other `Segno-Command-Error` on a routed
-  start that granted a lease (e.g. `song_unavailable`) is handled the same way, with that reason.
-
-"Sent" is not "done": the header rides on a write the target makes anyway, so there is no extra call in the normal case,
-and success and failure with a reason are covered without a separate result call.
+#### 7.9.9 (Not used)
 
 #### 7.9.10 `userdata.updated`
 
@@ -1540,16 +1317,10 @@ After each album rating write, not debounced, to the writing user's devices (use
 `{kind: "album", id, rating, starredAt, updatedBy: {deviceId, deviceName}}`. The `userdata` change and the
 debounced `library.changed` stay. A change to the album in `now` also sends `live.updated`.
 
-After each live play Segno records (§7.9.13) it sends one too, for the song, to the user who played it:
-`{kind: "song", id, rating, starredAt, playCount, lastPlayedAt, updatedBy: null}`. `playCount` and `lastPlayedAt` are the
-song's values after the play; `updatedBy` is `null` because Segno, not a device, wrote it, so a client must accept a null
-`updatedBy` (it is not its own write). Rating writes carry no `playCount`/`lastPlayedAt`.
-
-After an album start and after an album play (§4.5) Segno sends one for the album: `{kind: "album", id,
-rating, starredAt, lastStartedAt, lastListenedAt, playCount, lastPlayedAt, updatedBy: null}`, the album's
-values after the write, so a client updates the album's plays and dates without reloading it. An album play also sends
-`resume.deleted` when it deleted the album's point. After an upload (`POST /plays`) that adds album plays the same event
-goes out; `lastStartedAt` may be null there.
+After each completed play recorded via `POST /api/v1/plays` (§9), Segno sends `userdata.updated` for the song
+(`{kind: "song", id, rating, starredAt, playCount, lastPlayedAt, updatedBy: null}`) and, when an album play or start
+changed, for the album (`{kind: "album", id, rating, starredAt, playCount, lastPlayedAt, lastListenedAt, lastStartedAt,
+updatedBy: null}`).
 
 #### 7.9.11 Not offered
 
@@ -1612,46 +1383,11 @@ admin page it reads "At the end of a queue: Stop / Continue with [station]".
 
 #### 7.9.13 Play counts
 
-Segno records every play it can see itself, from the Connect state, without external services. The apps do not upload
-online plays, so nothing is counted twice. A play updates the song's counts, the album plays (§4.5) and the counts of the
-song's track artists and album artists.
-
-**What counts as a play:**
-- once per song start;
-- when the position advanced while playing reaches half the song or 4 minutes, whichever comes first;
-- songs of 30 s or less count once they played to the end or nearly: 90 % of their length; a song without a known length
-  (0) never counts;
-- seeking back adds nothing.
-
-Played time comes from the holder's writes (track, heartbeats, seek, pause/resume), not wall clock: the forward progress
-while `state` is playing, without seek jumps. There is no timer: the play counts at the first holder write whose played
-time reaches the threshold (usually a heartbeat, or the `track` write that leaves the song). A repeat of the song, or a
-jump back to its start, is a new start. A pause and resume, or another device taking over mid-song (play here,
-transfer), goes on with the same start: the new holder's first write is a `track` with `cause: resume` to the item
-already current. Any other `cause` to the same item (`repeat`, `previous` restarting the song) is a new
-start. When Segno itself ends or pauses the
-playing while the holder is alive (a load or play here elsewhere, its own pause), it credits the time since the holder's
-last write, at most `renewMs` + 2 s; a lease that expired credits nothing, unless it comes back: then the
-returning write credits the outage as a normal write would. Partial plays of 50 % or more count.
-
-**Recording is Segno's.** When the threshold is reached, Segno records the play for the holder, updates
-`playCount`/`lastPlayedAt` and sends `userdata.updated` and `library.changed`.
-
-**Offline = any play Segno could not see:** an app in offline mode, and also a holder that lost its
-connection while playing.
-- Late playback writes do not reconstruct plays: after a reconnect a holder's write carries only its current index and
-  position, not the songs in between. Segno keeps no per-song trail of a holder's writes.
-- So the apps keep a small offline outbox. A play that ended while the app had no working connection to Segno (its
-  playback writes were not getting through) is uploaded on reconnect via `POST /api/v1/plays` (§9.2).
-  - The body is kept: `clientNow`, `playId`, `clientPlayedAt`, `playedMs`, `queueId`, plus optional `startedAt` (default
-    `clientPlayedAt − playedMs`).
-  - The app applies the same rule; Segno checks `playedMs` against the song's duration (`rejected: below_threshold`).
-  - Dedupe, both ways: the same song from the same device with a start within 30 s of a recorded play is one play.
-    An upload of a play Segno counted live is answered as a duplicate; a live play of a song the device uploaded
-    already is not counted again. Segno's start of a live play is its first write's time minus that
-    write's position, so a song that started while the connection was down has its real start.
-- A lost events socket alone does not count as offline: while the HTTP writes still arrive, Segno sees the play, and the
-  app must not upload it.
+Plays are recorded at **song end** via `POST /api/v1/plays` (§9). The active player submits a completed play whenever a
+track naturally finishes playback, tagged with the server-issued `playback.playInstanceId` (or a client UUID while
+playing offline). Deduplication is strictly by `(userId, playInstanceId)`, so retries and handoffs never double-count.
+Each recorded play updates the song's and its artists' `playCount`/`lastPlayedAt`, recomputes album plays (§4.5),
+cleans up completed album resume points, and emits `userdata.updated` and `library.changed`.
 
 #### 7.9.14 Web UI: at `/`, with a Connect remote, and the web player at `/player/`
 
@@ -2038,10 +1774,8 @@ while the song is remembered (§4.4) and is deleted (`resume.deleted`) when the 
 
 ### 9.1 What a play is
 
-Segno records every play it sees itself, with the play rule of §7.9.13 (half the song or 4 min; songs of 30 s or less at
-90 %). `POST /plays` is only for plays Segno could not see (offline), with optional `startedAt`, `below_threshold` and
-the 30 s dedupe (§7.9.13). Skips, stops and seeks past the end do not produce a play; a track repeated twice is two
-plays. The client reports `playedMs` (audible time); Segno checks it against the song's duration.
+A play is recorded when a track finishes naturally (song end). Skips, stops and seeks past the end do not produce a
+play; a track repeated twice produces two plays with distinct `playInstanceId`s.
 
 ### 9.2 Upload
 
@@ -2049,30 +1783,32 @@ plays. The client reports `playedMs` (audible time); Segno checks it against the
 
 ```json
 {
-  "clientNow": "2026-11-08T10:15:30.000Z",
   "plays": [
-    { "playId": "8c1e…uuid", "songId": "so_1", "clientPlayedAt": "2026-11-07T18:02:11.000Z", "playedMs": 214000, "queueId": "q_7Hk2" }
+    {
+      "playInstanceId": "93fffb40-fad8-4567-ad9c-f0501bf49716",
+      "songId": "so_1",
+      "queueId": "q_7Hk2",
+      "playedAt": "2026-11-07T18:02:11.000Z"
+    }
   ]
 }
 ```
 
-- `clientNow` is required: without it the whole upload is `400`.
-- `clientPlayedAt` = the moment the track ended, by the device clock.
-- `(deviceId, playId)` unique: a repeat is a no-op counted as `duplicate`, so an offline outbox can be re-sent after a
-  lost response.
-- **Clock correction**: the server converts `clientPlayedAt` to server time using `clientNow`, so a device whose clock is
-  off still records plays at the right server time; plays that are too old (365 days) are rejected `too_old`.
-- Effects per play: `playCount + 1`, `lastPlayedAt = max(lastPlayedAt, playedAt)` on the song and on its track artists
-  and album artists (each once). Out-of-order uploads are fine. After all rows of an upload are in, each album they
-  belong to is checked once: the album plays they add count (`playCount`, `lastListenedAt`, §4.5), album points written
-  at or before the newest pass are deleted (`resume.deleted`), and `userdata.updated` goes out for the album. An upload
-  never sets `lastStartedAt`.
-- `200 { "accepted": 1, "duplicates": 0, "rejected": [ { "playId": "…", "code": "unknown_song" | "too_old" |
-  "below_threshold" | "invalid" } ] }`. `invalid` is an entry without `playId` or with an unreadable `clientPlayedAt`;
-  an empty `songId` is `unknown_song`. Max `limits.playsPerUpload`.
-- Emits `userdata` changes and one `library.changed` per upload.
-- The apps batch plays and send them at the next boundary request or within their batch window; offline they wait in the
-  outbox (14 days, 500 entries) and go in one call.
+- `playInstanceId`: unique per song start (`queue.playback.playInstanceId` online, or a client-generated UUID offline).
+  Deduplicated per `(userId, playInstanceId)` — re-uploading the same `playInstanceId` is a no-op and still returned in
+  `accepted`, so clients can safely flush retries and offline outboxes.
+- `playedAt`: RFC 3339 UTC timestamp when the song ended (clamped to server `now`; plays older than 365 days are ignored).
+- Effects per newly inserted play: `playCount + 1`, `lastPlayedAt = max(lastPlayedAt, playedAt)` on the song and on its
+  track artists and album artists (each once). After all rows of an upload are in, each affected album is checked for
+  new album plays (`playCount`, `lastListenedAt`, §4.5), completed album resume points are deleted (`resume.deleted`),
+  and `userdata.updated` + `library.changed` are broadcast.
+- Response `200`:
+
+```json
+{ "accepted": ["93fffb40-fad8-4567-ad9c-f0501bf49716"] }
+```
+
+- Max `limits.playsPerUpload` (1000) per request (`413 payload_too_large` above).
 
 ### 9.3 History
 
@@ -2223,20 +1959,23 @@ backoff 1 s doubling to 60 s with jitter, immediate on a network-change callback
 
 ### 11.2 Events
 
-Envelope `{ "id": 1042, "type": "queue.updated", "at": "…", "serverTime": "…", "data": { … } }`; `serverTime` is when the
-frame was written to the socket (§7.9.2).
+Envelope `{ "id": "1042", "type": "live.updated", "at": "…", "serverTime": "…", "data": { … } }`; `id` is a JSON string,
+and `serverTime` is when the frame was written to the socket (§7.9.2).
 
-Segno Connect events (§7.9): `live.updated` (user's devices, the `GET /live` object; also right after `hello`),
-`queue.command` (one device: `{commandId, queueId, action, version?, args, lease?, playback?, from, expiresAt}`),
-`command.done` / `command.failed` (the sender: `{commandId, by, reason?}`), `userdata.updated` (the user's devices:
-`{kind, id, rating, starredAt, updatedBy}` after an album rating; after a live play also `playCount`, `lastPlayedAt` and
-`updatedBy: null`, §7.9.10; for `kind: "album"` after a start and after an album play also `lastStartedAt`,
-`lastListenedAt`, `playCount`, `lastPlayedAt` and `updatedBy: null`, live or uploaded). There are no `lease.*` events.
+Segno Connect v2 events (§7.9):
+- `live.updated` (all of the user's devices; also sent right after `hello`): `{ liveRevision, serverTime, live }`.
+- `queue.control` (the active player's socket only): `{ queueId, control }`.
+- `userdata.updated` (the user's devices): `{ kind, id, rating, starredAt, updatedBy, playCount?, lastPlayedAt?,
+  lastListenedAt?, lastStartedAt? }`.
+
+There are no `lease.*`, `queue.command`, `command.done` or `command.failed` events.
 
 | type | To | data |
 |---|---|---|
-| `hello` | new connection | `{serverId, serverTime, deviceId, heartbeatMs, resumed}` |
-| `resync` | new connection | `{reason: gap \| restart}`: re-read queues and leases; poll `changes` (resume points included). |
+| `hello` | new connection | `{serverId, boot, serverTime, deviceId, heartbeatMs, liveRevision, resumed}` |
+| `resync` | new connection | `{reason: gap \| restart}`: re-read `GET /live`, queues, and poll `changes` (resume points included). |
+| `live.updated` | user's devices | `{liveRevision, serverTime, live}` |
+| `queue.control` | active player only | `{queueId, control: {action, positionMs?, index?, entryId?}}` |
 | `queue.created` | user's devices | QueueSummary |
 | `queue.updated` | user's devices | QueueSummary + `{itemsChanged}`; fetch the queue when `itemsChanged` |
 | `queue.deleted` | user's devices | `{queueId}` |
@@ -2266,38 +2005,28 @@ Informative: these show how the contract is used. Client-side decisions in them 
 ### 12.1 Hand-off (output menu)
 
 ```
-Phone (holder ls_A, playing Q1)       Segno                                  Mac
-  | POST /live/transfer               |                                      |
-  |   {toDeviceId: d_mac} ----------->| new lease ls_B for the Mac, pending; |
-  |<-- 202 {outcome: sent} -----------|   the phone keeps ls_A, plays on     |
-  |                                   |-- queue.command takeover ----------->|
-  |                                   |   {lease ls_B, playback}             |
-  |                                   |<-- PATCH Q1/playback state=playing --|  plays from the place sent
-  |                                   |    Segno-Lease: ls_B,                |
-  |                                   |    Segno-Command: c_1                |
-  |                                   | lease moves to the Mac               |
-  |<-- queue.command stop             |                                      |
-  |    {reason: transferred}          |                                      |
+Phone (activePlayer, playing Q1)       Segno                                  Mac
+  | POST /live/command                |                                      |
+  |   {action: "transfer",            |                                      |
+  |    toDeviceId: "d_mac"} --------->| activePlayer = Mac (transfer),       |
+  |                                   | liveRevision + 1                     |
+  |<-- 200 {live} --------------------|                                      |
   |<-- live.updated ------------------|-- live.updated --------------------->|
-  |<-- command.done {c_1, by: Mac} ---|                                      |
-
-No answer within resultTimeoutMs (6 s), or any Segno-Command-Error on ls_B: ls_B is dropped, the phone plays on,
-the phone gets command.failed {reason}; a late write with ls_B -> 409 lease_lost. Without an answer the Mac also gets
-stop {reason: transfer_cancelled, leaseId: ls_B}.
-"This device" in the output menu (POST /live/transfer to yourself) is 202 {outcome: play_here, lease} at once, and
-the old holder gets stop {reason: transferred}.
+  |  (sees activePlayer != Phone      |                                      |  (sees activePlayer == Mac;
+  |   -> stops locally)               |                                      |   starts playing at positionMsAt)
+  |                                   |<-- PATCH /live/playback (heartbeat) -|
 ```
 
 Watching: every device shows the live queue from `live.updated` and advances `positionMsAt` locally (§7.9.2). Finished on
-the phone: `state=stopped, finished=true, release=true`; the end of queue follows the user's setting (§7.9.12).
+the phone: `PATCH /live/playback { state: "stopped", finished: true, release: true }`; the end of queue follows the
+user's setting (§7.9.12).
 
-### 12.2 Offline phone reconnects; the server queue is newer
+### 12.2 Offline phone reconnects
 
-**The server wins.** A client never writes queue items, so it has no
-offline queue changes to keep: back online it reads the missed events or `resync`, then follows `live.updated`. Its
-playback writes follow §7.9.4 (a holder back after its lease ran out gets it back, else `409 lease_lost`; an older
-`If-Match` gets `409 version_conflict` with `current`, and the holder adopts it). Plays it could not report go out from
-its offline outbox (§9.2, §7.9.13).
+While offline, the phone plays locally from its cached tracks and buffers completed song-end plays in its outbox. On
+reconnect it reads `GET /live` (and follows `live.updated` from the WebSocket) and flushes buffered plays via
+`POST /api/v1/plays` (§9.2). If the phone was still playing offline when it returns online, it can either adopt the
+server state or call `POST /api/v1/live/command { action: "claim" }` to take over as `activePlayer`.
 
 ### 12.3 First and incremental sync
 

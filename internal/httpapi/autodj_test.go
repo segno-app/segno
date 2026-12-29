@@ -55,26 +55,28 @@ func TestAPIAutoDJ(t *testing.T) {
 	// DJ queues out, GET /queues?station=all lists them, GET /autodj/queue does not exist.
 	e.do("GET", "/api/v1/autodj/queue", "", 404, nil)
 	type start struct {
-		Outcome, QueueID string
-		Queue            struct {
-			ID, Station string
-			Version     int
-			ItemCount   int
+		Live struct {
+			ActivePlayer *struct{ DeviceID string }
+			Queue        struct {
+				ID, Station string
+				Version     int
+				ItemCount   int
+			}
 		}
 	}
 	var a1, a2, a3 start
-	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 202, &a1)
-	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"calm"}`, 202, &a2)
-	if a1.Outcome != "play_here" || a1.Queue.Station != "liked" || a1.Queue.ItemCount == 0 || a2.QueueID == a1.QueueID ||
-		a2.Queue.Station != "calm" {
+	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &a1)
+	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"calm"}`, 200, &a2)
+	if a1.Live.ActivePlayer == nil || a1.Live.Queue.Station != "liked" || a1.Live.Queue.ItemCount == 0 ||
+		a2.Live.Queue.ID == a1.Live.Queue.ID || a2.Live.Queue.Station != "calm" {
 		t.Fatalf("station starts: %+v then %+v", a1, a2)
 	}
-	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 202, &a3)
-	if a3.QueueID != a1.QueueID || a3.Queue.ItemCount != a1.Queue.ItemCount {
+	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &a3)
+	if a3.Live.Queue.ID != a1.Live.Queue.ID || a3.Live.Queue.ItemCount != a1.Live.Queue.ItemCount {
 		t.Fatalf("liked again: %+v, first %+v", a3, a1)
 	}
 	// skipAlbum works on a station queue.
-	e.do("POST", "/api/v1/live/command", `{"action":"skipAlbum"}`, 202, nil)
+	e.do("POST", "/api/v1/live/command", `{"action":"skipAlbum"}`, 200, nil)
 	ids := func(path string) map[string]bool {
 		var list struct{ Items []struct{ ID string } }
 		e.do("GET", path, "", 200, &list)
@@ -84,10 +86,10 @@ func TestAPIAutoDJ(t *testing.T) {
 		}
 		return m
 	}
-	if l := ids("/api/v1/queues"); l[a1.QueueID] || l[a2.QueueID] {
+	if l := ids("/api/v1/queues"); l[a1.Live.Queue.ID] || l[a2.Live.Queue.ID] {
 		t.Fatal("a DJ queue in GET /queues")
 	}
-	if l := ids("/api/v1/queues?station=all"); !l[a1.QueueID] || !l[a2.QueueID] {
+	if l := ids("/api/v1/queues?station=all"); !l[a1.Live.Queue.ID] || !l[a2.Live.Queue.ID] {
 		t.Fatal("GET /queues?station=all without the DJ queues")
 	}
 	e.do("GET", "/api/v1/queues?station=liked", "", 400, nil)

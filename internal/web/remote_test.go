@@ -75,8 +75,13 @@ func TestNoDeadWebCode(t *testing.T) {
 
 // An empty live queue's chip names just the device, like the finished state ("Paused on X" says nothing is paused).
 func TestLiveChipEmptyQueue(t *testing.T) {
-	lp := &playback.LastPlayer{DeviceID: "d1", DeviceName: "Galaxy S25", Kind: "phone", Online: true}
-	l := &playback.Live{Queue: &playback.Queue{ItemCount: 0}, LastPlayer: lp}
+	devID, devName := "d1", "Galaxy S25"
+	pt := &playback.PlayTarget{DeviceID: &devID, DeviceName: &devName, Reason: "lastPlayer"}
+	l := &playback.Live{
+		Queue:      &playback.Queue{ItemCount: 0},
+		PlayTarget: pt,
+		Devices:    []playback.LiveDevice{{DeviceID: "d1", DeviceName: "Galaxy S25", Kind: "phone", Online: true, CanPlay: true}},
+	}
 	if c := liveChip(l); c.Text != "Galaxy S25" || c.Class != "paused" {
 		t.Fatalf("empty: %+v", c)
 	}

@@ -3,7 +3,7 @@
   "headers": {
     "Cache-Control": "private, no-cache",
     "Content-Type": "application/json",
-    "ETag": "\"4023630b3b05360d01c47f7aad76db0c\"",
+    "ETag": "\"03de088e14b99d76fcfff98505e135a7\"",
     "Segno-Server-Time": "1794312001000"
   },
   "body": {
@@ -29,10 +29,11 @@
       }
     },
     "apiVersions": [
-      1
+      2
     ],
     "connect": {
-      "resultTimeoutMs": 6000
+      "activeTtlMs": 70000,
+      "heartbeatMs": 30000
     },
     "covers": {
       "sizes": [

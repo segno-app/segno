@@ -15,6 +15,7 @@ index playlist_songs_song ON playlist_songs: CREATE INDEX playlist_songs_song ON
 index playlists_seq ON playlists: CREATE INDEX playlists_seq ON playlists(changed_seq)
 index plays_dedupe ON plays: CREATE INDEX plays_dedupe ON plays(user_id,song_id,started_at)
 index plays_song_at ON plays: CREATE INDEX plays_song_at ON plays(song_id,played_at)
+index plays_user_instance ON plays: CREATE UNIQUE INDEX plays_user_instance ON plays(user_id,play_id)
 index queues_lease_device ON queues: CREATE UNIQUE INDEX queues_lease_device ON queues(lease_device)WHERE lease_id IS NOT NULL
 index queues_user ON queues: CREATE INDEX queues_user ON queues(user_id)
 index queues_user_station ON queues: CREATE UNIQUE INDEX queues_user_station ON queues(user_id,station)WHERE station IS NOT NULL
@@ -71,12 +72,12 @@ table expected_changes ON expected_changes: CREATE TABLE expected_changes(librar
 table idempotency ON idempotency: CREATE TABLE idempotency(user_id TEXT NOT NULL,key TEXT NOT NULL,body_hash TEXT NOT NULL,status INTEGER NOT NULL,response BLOB NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,key))STRICT
 table imports ON imports: CREATE TABLE imports(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',album_id TEXT NOT NULL DEFAULT '',kind TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',trash TEXT NOT NULL DEFAULT '')STRICT
 table libraries ON libraries: CREATE TABLE libraries(id TEXT PRIMARY KEY,last_scan_at INTEGER,halted TEXT)STRICT
-table live_state ON live_state: CREATE TABLE live_state(user_id TEXT PRIMARY KEY,queue_id TEXT,set_at INTEGER NOT NULL,last_player TEXT,paused_at INTEGER,player_state TEXT CHECK(player_state IN('playing','paused','dropped')),player_since INTEGER)STRICT
+table live_state ON live_state: CREATE TABLE live_state(user_id TEXT PRIMARY KEY,queue_id TEXT,set_at INTEGER NOT NULL,last_player TEXT,paused_at INTEGER,player_state TEXT CHECK(player_state IN('playing','paused','dropped')),player_since INTEGER,live_revision INTEGER NOT NULL DEFAULT 1)STRICT
 table meta ON meta: CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)STRICT
 table playlist_songs ON playlist_songs: CREATE TABLE playlist_songs(playlist_id TEXT NOT NULL,pos INTEGER NOT NULL,song_id TEXT NOT NULL,PRIMARY KEY(playlist_id,pos))STRICT
 table playlists ON playlists: CREATE TABLE playlists(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,name TEXT NOT NULL,comment TEXT NOT NULL DEFAULT '',public INTEGER NOT NULL DEFAULT 0,sort_key BLOB NOT NULL,cover_id TEXT,version INTEGER NOT NULL,updated_by TEXT,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,removed_at INTEGER,changed_seq INTEGER NOT NULL,gen_cover_id TEXT,gen_key TEXT)STRICT
 table plays ON plays: CREATE TABLE plays(device_id TEXT NOT NULL,play_id TEXT NOT NULL,user_id TEXT NOT NULL,song_id TEXT NOT NULL,played_at INTEGER NOT NULL,played_ms INTEGER NOT NULL,queue_id TEXT,started_at INTEGER,source TEXT,PRIMARY KEY(device_id,play_id))STRICT
-table queues ON queues: CREATE TABLE queues(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,items TEXT NOT NULL,current_index INTEGER NOT NULL,position_ms INTEGER NOT NULL,position_at INTEGER NOT NULL,state TEXT NOT NULL,finished INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT,created_at INTEGER NOT NULL,created_by TEXT,lease_id TEXT,lease_device TEXT,lease_granted_at INTEGER,lease_expires_at INTEGER,station TEXT,played_at INTEGER,played_by TEXT,shuffle_ranks TEXT,repeat_mode TEXT NOT NULL DEFAULT 'off',playlist_id TEXT,album_id TEXT)STRICT
+table queues ON queues: CREATE TABLE queues(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,name TEXT NOT NULL,items TEXT NOT NULL,current_index INTEGER NOT NULL,position_ms INTEGER NOT NULL,position_at INTEGER NOT NULL,state TEXT NOT NULL,finished INTEGER NOT NULL DEFAULT 0,version INTEGER NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT,created_at INTEGER NOT NULL,created_by TEXT,lease_id TEXT,lease_device TEXT,lease_granted_at INTEGER,lease_expires_at INTEGER,station TEXT,played_at INTEGER,played_by TEXT,shuffle_ranks TEXT,repeat_mode TEXT NOT NULL DEFAULT 'off',playlist_id TEXT,album_id TEXT,items_version INTEGER NOT NULL DEFAULT 1,entry_ids TEXT,play_instance_id TEXT,activation_kind TEXT)STRICT
 table resume_log ON resume_log: CREATE TABLE resume_log(user_id TEXT NOT NULL,target_id TEXT NOT NULL,seq INTEGER NOT NULL,PRIMARY KEY(user_id,target_id))STRICT,WITHOUT ROWID
 table resume_points ON resume_points: CREATE TABLE resume_points(user_id TEXT NOT NULL,kind TEXT NOT NULL,target_id TEXT NOT NULL,song_id TEXT NOT NULL,idx INTEGER NOT NULL,position_ms INTEGER NOT NULL,updated_at INTEGER NOT NULL,updated_by TEXT,PRIMARY KEY(user_id,kind,target_id))STRICT
 table scans ON scans: CREATE TABLE scans(id INTEGER PRIMARY KEY,library_id TEXT,trigger TEXT NOT NULL,full INTEGER NOT NULL,state TEXT NOT NULL,started_at INTEGER,finished_at INTEGER,files_seen INTEGER NOT NULL DEFAULT 0,added INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL DEFAULT 0,removed INTEGER NOT NULL DEFAULT 0,revived INTEGER NOT NULL DEFAULT 0,errors TEXT NOT NULL DEFAULT '[]',warnings TEXT NOT NULL DEFAULT '[]')STRICT
@@ -215,6 +216,7 @@ column live_state.3 last_player TEXT notnull=0 default=NULL pk=0 hidden=0
 column live_state.4 paused_at INTEGER notnull=0 default=NULL pk=0 hidden=0
 column live_state.5 player_state TEXT notnull=0 default=NULL pk=0 hidden=0
 column live_state.6 player_since INTEGER notnull=0 default=NULL pk=0 hidden=0
+column live_state.7 live_revision INTEGER notnull=1 default=1 pk=0 hidden=0
 column meta.0 key TEXT notnull=1 default=NULL pk=1 hidden=0
 column meta.1 value TEXT notnull=1 default=NULL pk=0 hidden=0
 column playlist_songs.0 playlist_id TEXT notnull=1 default=NULL pk=1 hidden=0
@@ -269,6 +271,10 @@ column queues.21 shuffle_ranks TEXT notnull=0 default=NULL pk=0 hidden=0
 column queues.22 repeat_mode TEXT notnull=1 default='off' pk=0 hidden=0
 column queues.23 playlist_id TEXT notnull=0 default=NULL pk=0 hidden=0
 column queues.24 album_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.25 items_version INTEGER notnull=1 default=1 pk=0 hidden=0
+column queues.26 entry_ids TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.27 play_instance_id TEXT notnull=0 default=NULL pk=0 hidden=0
+column queues.28 activation_kind TEXT notnull=0 default=NULL pk=0 hidden=0
 column resume_log.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
 column resume_log.1 target_id TEXT notnull=1 default=NULL pk=2 hidden=0
 column resume_log.2 seq INTEGER notnull=1 default=NULL pk=0 hidden=0

@@ -29,8 +29,8 @@ const (
 	StatusShuttingDown = "shuttingDown"
 )
 
-// apiVersions are the contract versions this server speaks (contract §2.6), in GET /health and GET /server.
-var apiVersions = []int{1}
+// apiVersions are the contract versions this server speaks (Connect v2 clean break).
+var apiVersions = []int{2}
 
 // Server is the HTTP surface; its services are shared with the web pages (internal/web).
 type Server struct {
@@ -98,15 +98,13 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	if s.Play != nil && s.Push != nil {
-		// Segno Connect (contract §7.9): queues are created and leases granted only by Segno; clients read queues, the
-		// holder writes playback, everything else is a command.
+		// Segno Connect v2: single-step commands, latest-wins active-player playback patches, song-end plays.
 		a("GET /api/v1/queues", s.listQueues)
 		a("GET /api/v1/queues/{id}", s.getQueue)
-		a("PATCH /api/v1/queues/{id}/playback", s.queuePlayback)
 		a("GET /api/v1/live", s.live)
 		a("POST /api/v1/live/command", s.liveCommand)
+		a("PATCH /api/v1/live/playback", s.livePlayback)
 		a("POST /api/v1/live/edit", s.liveEdit)
-		a("POST /api/v1/live/transfer", s.liveTransfer)
 		a("POST /api/v1/live/save-as-playlist", s.saveAsPlaylist)
 		a("GET /api/v1/events", s.events)
 		a("POST /api/v1/plays", s.uploadPlays)
@@ -185,7 +183,7 @@ func (s *Server) server(w http.ResponseWriter, r *http.Request, p *principal) {
 		"apiVersions":  apiVersions,
 		"features":     s.features(),
 		"push":         obj{"heartbeatMs": push.HeartbeatMs},
-		"connect":      obj{"resultTimeoutMs": playback.ResultWait.Milliseconds()},
+		"connect":      obj{"heartbeatMs": playback.HeartbeatMs, "activeTtlMs": playback.ActiveTTL.Milliseconds()},
 		"transcode":    s.transcodeInfo(),
 		"covers":       s.coverInfo(),
 		"accents":      s.colorInfo(media.FallbackAccent()),

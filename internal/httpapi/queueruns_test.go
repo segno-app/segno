@@ -85,10 +85,10 @@ func TestAPIQueueRuns(t *testing.T) {
 	first, double := e.songIDs("First"), e.songIDs("Double")
 	items := []string{first[0], first[1], double[0], first[0], double[1]}
 	b, _ := json.Marshal(items)
-	var a struct{ QueueID string }
-	e.do("POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(b)+`,"name":"Mix"}`, 202, &a)
-	q := struct{ ID string }{a.QueueID}
-	e.do("POST", "/api/v1/live/command", `{"action":"new"}`, 202, nil)
+	var a liveAnswer
+	e.do("POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(b)+`,"name":"Mix"}`, 200, &a)
+	q := struct{ ID string }{a.Live.Queue.ID}
+	e.do("POST", "/api/v1/live/command", `{"action":"new"}`, 200, nil)
 
 	// Double's second song is removed by a scan: it keeps its place as a missing run.
 	e.expect("Beta")
@@ -168,10 +168,16 @@ func TestAPIQueueRuns(t *testing.T) {
 		t.Error("runs without fields=runs")
 	}
 
-	var st struct{ QueueID string }
+	var st struct {
+		Live struct {
+			Queue struct {
+				ID string
+			}
+		}
+	}
 	var sq struct{ Runs []runJSON }
-	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 202, &st)
-	e.do("GET", "/api/v1/queues/"+st.QueueID+"?fields=runs", "", 200, &sq)
+	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &st)
+	e.do("GET", "/api/v1/queues/"+st.Live.Queue.ID+"?fields=runs", "", 200, &sq)
 	if len(sq.Runs) == 0 || sq.Runs[0].AlbumID == nil {
 		t.Errorf("station queue runs %+v", sq.Runs)
 	}

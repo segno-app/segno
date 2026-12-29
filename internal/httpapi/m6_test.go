@@ -85,7 +85,7 @@ func TestLibraryPagesAndDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Only Segno makes queues (Segno Connect): a load from the web, which cannot play (409 no_player), still makes it.
-	if _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "load", SongIDs: &songs, Name: &qName}); err != nil {
+	if _, _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "load", SongIDs: &songs, Name: &qName}); err != nil {
 		var ec *playback.ErrCode
 		if !errors.As(err, &ec) || ec.Code != "no_player" {
 			t.Fatal(err)
@@ -102,7 +102,7 @@ func TestLibraryPagesAndDownload(t *testing.T) {
 		}
 	}
 	// Once another queue is live, its items are the same list with a neutral cursor, not clickable.
-	if _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "new"}); err != nil {
+	if _, _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "new"}); err != nil {
 		t.Fatal(err)
 	}
 	// Playlists page: one folding card per playlist, icon buttons, no mosaics.

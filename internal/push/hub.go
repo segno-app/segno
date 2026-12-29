@@ -31,9 +31,9 @@ const (
 	CloseQuit = websocket.StatusCode(4000)
 )
 
-// Envelope is one event on the wire (contract §11.2).
+// Envelope is one event on the wire (contract §11.2, Connect v2).
 type Envelope struct {
-	ID   int64  `json:"id"`
+	ID   int64  `json:"id,string"`
 	Type string `json:"type"`
 	At   string `json:"at"`
 	Data any    `json:"data"`
@@ -78,6 +78,7 @@ type Hub struct {
 	ServerID string
 
 	mu    sync.Mutex
+	boot  int64
 	base  int64
 	last  int64
 	buf   []*event // oldest first, ids consecutive
@@ -90,6 +91,9 @@ type Hub struct {
 	// Describe gives a device's name and client ("segno-macos/2.4.0 laptop") for the log (set by the playback
 	// service); nil: ids only.
 	Describe func(device string) (name, client string)
+
+	// liveRev returns the user's current liveRevision for the Connect v2 hello frame; nil: 0.
+	liveRev func(user string) int64
 
 	// presence runs after a connection opens (after hello, online) and after it ends; left: the device is gone at once,
 	// with no presence grace (an app quit or a sign-out, §7.9.7).
@@ -104,6 +108,13 @@ type Hub struct {
 func (h *Hub) SetDescribe(fn func(device string) (name, client string)) {
 	h.mu.Lock()
 	h.Describe = fn
+	h.mu.Unlock()
+}
+
+// SetLiveRevision sets the callback used to populate liveRevision in hello frames.
+func (h *Hub) SetLiveRevision(fn func(user string) int64) {
+	h.mu.Lock()
+	h.liveRev = fn
 	h.mu.Unlock()
 }
 
@@ -127,7 +138,7 @@ func (h *Hub) notifyPresence(user, device string, online, left bool) {
 // NewHub returns a hub whose event ids start above boot<<32.
 func NewHub(boot int64, serverID string, log *slog.Logger) *Hub {
 	b := boot << 32
-	return &Hub{Now: time.Now, Log: log, ServerID: serverID, base: b, last: b, conns: map[string]*conn{}}
+	return &Hub{Now: time.Now, Log: log, ServerID: serverID, boot: boot, base: b, last: b, conns: map[string]*conn{}}
 }
 
 // FormatTime is the contract's timestamp format (§2.10).
@@ -311,6 +322,13 @@ func (h *Hub) logConn(msg string, c *conn, args ...any) {
 // under the lock, so no event falls between the replay and the live stream.
 func (h *Hub) register(c *conn, since int64) bool {
 	h.mu.Lock()
+	revFn := h.liveRev
+	h.mu.Unlock()
+	var liveRevision int64
+	if revFn != nil {
+		liveRevision = revFn(c.user)
+	}
+	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.down {
 		return false
@@ -376,8 +394,15 @@ func (h *Hub) register(c *conn, since int64) bool {
 		b, _ := json.Marshal(Envelope{id, typ, FormatTime(now), data})
 		return b
 	}
-	c.send <- frame(helloID, "hello", map[string]any{"serverId": h.ServerID, "serverTime": FormatTime(now), "deviceId": c.device,
-		"heartbeatMs": HeartbeatMs, "resumed": since >= 0 && resync == ""})
+	c.send <- frame(helloID, "hello", map[string]any{
+		"serverId":     h.ServerID,
+		"boot":         h.boot,
+		"serverTime":   FormatTime(now),
+		"deviceId":     c.device,
+		"heartbeatMs":  HeartbeatMs,
+		"liveRevision": liveRevision,
+		"resumed":      since >= 0 && resync == "",
+	})
 	if resync != "" {
 		c.send <- frame(h.last, "resync", map[string]any{"reason": resync})
 	}

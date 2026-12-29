@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -157,8 +156,8 @@ func (e *apiEnv) someSongs(n int) []string {
 	return ids
 }
 
-// Segno Connect over real HTTP and WebSocket (contract §7.9): live.updated after hello, play here with the lease in the
-// answer, the output menu moves playback, the old holder gets stop and its lease is lost.
+// Segno Connect v2 over real HTTP and WebSocket: live.updated after hello, single-step Play/Transfer,
+// latest-wins PATCH /live/playback, and 409 not_active after takeover.
 func TestAPIConnectHandover(t *testing.T) {
 	e := newAPI(t)
 	srv := httptest.NewServer(e.h)
@@ -170,7 +169,7 @@ func TestAPIConnectHandover(t *testing.T) {
 	var server map[string]any
 	e.do("GET", "/api/v1/server", "", 200, &server)
 	conn := server["connect"].(map[string]any)
-	if len(conn) != 1 || num(conn["resultTimeoutMs"]) != 6000 || num(server["push"].(map[string]any)["heartbeatMs"]) <= 0 {
+	if num(conn["heartbeatMs"]) != 30000 || num(conn["activeTtlMs"]) != 70000 || num(server["push"].(map[string]any)["heartbeatMs"]) <= 0 {
 		t.Fatalf("server %v", server)
 	}
 
@@ -179,57 +178,51 @@ func TestAPIConnectHandover(t *testing.T) {
 	if data(hello)["deviceId"] != phone.id || data(hello)["resumed"] != false {
 		t.Fatalf("hello %v", hello)
 	}
-	if l := data(phoneEv.next("live.updated")); l["liveQueueId"] != nil {
+	if l := liveData(phoneEv.next("live.updated")); l["queue"] != nil {
 		t.Fatalf("live before any load %v", l)
 	}
 	macEv := mac.connect("")
 	macEv.next("hello")
 	macEv.next("live.updated")
 
-	// The phone plays an album of songs here: the lease comes in the answer.
-	a := phone.must(202, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"target":"here"}`)
-	lease := a["lease"].(map[string]any)
-	if a["outcome"] != "play_here" || lease["leaseId"] == nil || num(lease["renewMs"]) != 30000 {
-		t.Fatalf("load %v", a)
+	a := phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`)
+	live := a["live"].(map[string]any)
+	q := live["queue"].(map[string]any)
+	qid := q["id"].(string)
+	if ap := live["activePlayer"].(map[string]any); ap["deviceId"] != phone.id || ap["activationKind"] != "play" {
+		t.Fatalf("load activePlayer %v", ap)
 	}
-	qid := a["queueId"].(string)
-	path := "/api/v1/queues/" + qid
-	lu := data(macEv.next("live.updated"))
-	q := lu["queue"].(map[string]any)
-	if lu["liveQueueId"] != qid || q["lease"].(map[string]any)["leaseId"] != nil || len(q["albumIds"].([]any)) != 3 || q["now"] == nil {
+	lu := liveData(macEv.nextWhere("live.updated", func(m map[string]any) bool { return holderOf(m) == phone.id }))
+	luQ := lu["queue"].(map[string]any)
+	if luQ["id"] != qid || len(luQ["entries"].([]any)) != 3 || luQ["now"] == nil {
 		t.Fatalf("live.updated %v", lu)
 	}
 
-	// GET /queues: 304 while only heartbeats move the position (§7.3).
+	// GET /queues: 304 while only heartbeats move the position.
 	_, lh, _ := mac.call("GET", "/api/v1/queues", "")
-	phone.must(200, "PATCH", path+"/playback", `{"kind":"heartbeat","positionMs":81000}`, "Segno-Lease", lease["leaseId"].(string))
+	phone.must(200, "PATCH", "/api/v1/live/playback", `{"queueId":"`+qid+`","positionMs":81000}`)
 	if code, _, _ := mac.call("GET", "/api/v1/queues", "", "If-None-Match", lh.Get("ETag")); code != 304 {
 		t.Fatalf("GET /queues after a heartbeat: %d", code)
 	}
 
-	// The Mac's output menu: "this device".
-	h := mac.must(202, "POST", "/api/v1/live/transfer", `{"toDeviceId":"`+mac.id+`"}`)
-	if h["outcome"] != "play_here" || h["lease"].(map[string]any)["deviceId"] != mac.id {
+	// Mac takes over via single-step transfer.
+	h := mac.must(200, "POST", "/api/v1/live/command", `{"action":"transfer","toDeviceId":"`+mac.id+`"}`)
+	if ap := h["live"].(map[string]any)["activePlayer"].(map[string]any); ap["deviceId"] != mac.id || ap["activationKind"] != "transfer" {
 		t.Fatalf("transfer to self %v", h)
 	}
-	stop := data(phoneEv.next("queue.command"))
-	if stop["action"] != "stop" || stop["args"].(map[string]any)["reason"] != "transferred" {
-		t.Fatalf("stop %v", stop)
+	phoneEv.nextWhere("live.updated", func(m map[string]any) bool { return holderOf(m) == mac.id })
+	if code, _, out := phone.call("PATCH", "/api/v1/live/playback", `{"queueId":"`+qid+`","positionMs":1}`); code != 409 || out["code"] != "not_active" {
+		t.Fatalf("old active player: %d %v", code, out)
 	}
-	if code, _, out := phone.call("PATCH", path+"/playback", `{"kind":"heartbeat","positionMs":1}`, "Segno-Lease", lease["leaseId"].(string)); code != 409 ||
-		out["code"] != "lease_lost" {
-		t.Fatalf("old lease: %d %v", code, out)
-	}
-	// The removed client endpoints are gone.
-	for _, c := range [][2]string{{"POST", "/api/v1/queues"}, {"POST", path + "/lease"}, {"PUT", path}, {"POST", "/api/v1/autodj/liked/next"}} {
+	// Removed v1 endpoints are gone.
+	for _, c := range [][2]string{{"POST", "/api/v1/queues"}, {"POST", "/api/v1/live/transfer"}, {"PATCH", "/api/v1/queues/" + qid + "/playback"}} {
 		if code, _, _ := phone.call(c[0], c[1], `{}`); code != 404 && code != 405 {
 			t.Errorf("%s %s: %d", c[0], c[1], code)
 		}
 	}
 }
 
-// Contract §7.9.4: a holder that was offline reconnects; Segno applied a command meanwhile; the holder's heartbeat with
-// its old If-Match is refused with the current queue, and the missed live.updated arrives on resume.
+// Offline phone reconnects after another device changed the queue, and claims cleanly when nobody else is playing.
 func TestAPIOfflineReconnect(t *testing.T) {
 	e := newAPI(t)
 	srv := httptest.NewServer(e.h)
@@ -237,37 +230,36 @@ func TestAPIOfflineReconnect(t *testing.T) {
 	songs, _ := json.Marshal(e.someSongs(3))
 	phone := e.device(srv.URL, "11111111-0000-4000-8000-000000000001", "Phone")
 	mac := e.device(srv.URL, "22222222-0000-4000-8000-000000000002", "Mac")
-	a := phone.must(202, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"target":"here"}`)
-	lease := a["lease"].(map[string]any)["leaseId"].(string)
-	path := "/api/v1/queues/" + a["queueId"].(string)
-	version := strconv.FormatInt(num(a["queue"].(map[string]any)["version"]), 10)
+	a := phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`)
+	q := a["live"].(map[string]any)["queue"].(map[string]any)
+	qid := q["id"].(string)
+	entries := q["entries"].([]any)
+	e2 := entries[2].(map[string]any)
 
-	e.srv.Play.PresenceGrace = 0 // offline at once, not after the reconnect grace (§7.9.7); set before the socket's goroutines run
+	e.srv.Play.PresenceGrace = 0
 	ev := phone.connect("")
-	last := num(ev.next("hello")["id"])
+	last := ev.next("hello")["id"].(string)
 	ev.next("live.updated")
-	ev.ws.CloseNow() // offline
+	ev.ws.CloseNow()
 	waitOffline(t, e, phone.id)
 
-	// The Mac presses next while the phone is offline: Segno applies it.
-	n := mac.must(202, "POST", "/api/v1/live/command", `{"action":"next"}`)
-	if n["outcome"] != "applied" || num(n["queue"].(map[string]any)["currentIndex"]) != 1 {
-		t.Fatalf("next %v", n)
-	}
-	ev = phone.connect(strconv.FormatInt(last, 10))
+	// Mac pauses while phone is offline -> nobody active.
+	mac.must(200, "POST", "/api/v1/live/command", `{"action":"pause"}`)
+
+	// Phone reconnects with since and claims its offline track!
+	ev = phone.connect(last)
 	if data(ev.next("hello"))["resumed"] != true {
 		t.Fatal("not resumed")
 	}
-	if l := data(ev.nextWhere("live.updated", func(m map[string]any) bool {
-		q, _ := data(m)["queue"].(map[string]any)
-		return q != nil && num(q["currentIndex"]) == 1
-	})); l == nil {
-		t.Fatal("no live.updated with the applied next")
+	claimed := phone.must(200, "POST", "/api/v1/live/command",
+		`{"action":"claim","queueId":"`+qid+`","entryId":"`+e2["entryId"].(string)+`","songId":"`+e2["songId"].(string)+`","positionMs":9000,"playInstanceId":"pi-off-1"}`)
+	clive := claimed["live"].(map[string]any)
+	if holderOf(clive) != phone.id {
+		t.Fatalf("claim holder: %v", clive)
 	}
-	code, _, out := phone.call("PATCH", path+"/playback", `{"kind":"heartbeat","positionMs":9000}`, "Segno-Lease", lease, "If-Match", `"`+version+`"`)
-	if code != 409 || out["code"] != "version_conflict" || out["currentKind"] != "queue" ||
-		num(out["current"].(map[string]any)["currentIndex"]) != 1 {
-		t.Fatalf("stale heartbeat: %d %v", code, out)
+	pb := clive["queue"].(map[string]any)["playback"].(map[string]any)
+	if pb["entryId"] != e2["entryId"] || pb["playInstanceId"] != "pi-off-1" {
+		t.Fatalf("claim playback: %v", pb)
 	}
 }
 
@@ -287,13 +279,11 @@ func TestAPIPushResync(t *testing.T) {
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
 	phone := e.device(srv.URL, "11111111-0000-4000-8000-000000000001", "Phone")
-	// An id from before a restart (another boot) → resync restart.
 	ev := phone.connect("5")
 	ev.next("hello")
 	if data(ev.next("resync"))["reason"] != "restart" {
 		t.Fatal("no resync")
 	}
-	// A second connection of the same device replaces the first (4001).
 	ev2 := phone.connect("")
 	ev2.next("hello")
 	for range ev.ch {
@@ -301,60 +291,22 @@ func TestAPIPushResync(t *testing.T) {
 	if code := websocket.CloseStatus(ev.ws.Close(websocket.StatusNormalClosure, "")); code != -1 && code != 4001 {
 		t.Logf("close status %d", code)
 	}
-	// Logout closes the push connection.
 	phone.must(204, "POST", "/api/v1/auth/logout", "")
 	for range ev2.ch {
 	}
 }
 
-// Golden contract files for the Segno Connect shapes (contract §7.9): a load that plays here, the live.updated envelope and
-// the no_player problem. Random ids are replaced by placeholders.
-func TestQueueGolden(t *testing.T) {
+func TestEditInsertGuard(t *testing.T) {
 	e := newAPI(t)
 	ids := e.someSongs(2)
-	repl := map[string]string{ids[0]: "so_A", ids[1]: "so_B"}
 	songs, _ := json.Marshal(ids)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
 	mac := e.device(srv.URL, "22222222-0000-4000-8000-000000000002", "Mac")
-	ev := mac.connect("")
-	ev.next("hello")
-	ev.next("live.updated")
-
-	rec := e.req("POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"index":1,"positionMs":1000,"commandId":"c_1","name":"Kitchen"}`)
-	var a struct {
-		QueueID string
-		Lease   struct{ LeaseID string }
-		Queue   struct {
-			AlbumIDs []string
-			Now      struct{ ArtistID string }
-		}
+	mac.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`)
+	if st, _, body := mac.call("POST", "/api/v1/live/edit", `{"op":"remove","from":0,"songIds":["so_nope"]}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
+		t.Fatalf("remove guard: %d %v", st, body)
 	}
-	json.Unmarshal(rec.Body.Bytes(), &a)
-	repl[a.QueueID], repl[a.Lease.LeaseID], repl[a.Queue.Now.ArtistID] = "q_1", "ls_1", "ar_1"
-	for i, al := range a.Queue.AlbumIDs {
-		if _, ok := repl[al]; !ok {
-			repl[al] = fmt.Sprintf("al_%d", i+1)
-		}
-	}
-	checkGoldenRec(t, rec, "live_load_play_here", repl)
-
-	u := ev.next("live.updated")
-	delete(u, "serverTime") // the send time
-	b, _ := json.Marshal(u)
-	urec := httptest.NewRecorder()
-	urec.WriteHeader(200)
-	urec.Body.Write(b)
-	checkGoldenRec(t, urec, "event_live_updated", repl)
-
-	_, _, held := mac.call("POST", "/api/v1/live/edit", `{"op":"remove","from":0,"songIds":["so_nope"]}`)
-	hb, _ := json.Marshal(held)
-	hrec := httptest.NewRecorder()
-	hrec.WriteHeader(409)
-	hrec.Body.Write(hb)
-	checkGoldenRec(t, hrec, "error_index_mismatch", repl)
-
-	// BP-CONN-29: "songId": "" on insert guards the end, so before index 0 it is a mismatch, not an absent guard.
 	if st, _, body := mac.call("POST", "/api/v1/live/edit", `{"op":"insert","at":0,"songId":"","songIds":["so_nope"]}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
 		t.Fatalf("insert guard \"\": %d %v", st, body)
 	}

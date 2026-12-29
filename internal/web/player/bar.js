@@ -116,7 +116,7 @@ const lostDevice = () => {
 
 export function playOn(e) {
   const { connect } = app
-  const holder = live()?.queue?.lease?.deviceId || (connect.here ? connect.deviceId : null)
+  const holder = live()?.activePlayer?.deviceId || (connect.here ? connect.deviceId : null)
   const on = holder || live()?.playTarget?.deviceId || connect.deviceId
   const others = (live()?.devices || []).filter((d) => d.canPlay && d.online && d.deviceId !== connect.deviceId)
   menu(e.currentTarget, [{ title: 'Play On' },
@@ -149,7 +149,7 @@ async function queuesMenu(e) {
   }
   const inRun = (q) => q.runs?.some((r) => r.count > 1 && r.start <= q.currentIndex && q.currentIndex < r.start + r.count)
   const title = (q) => (q.playlistId ? q.name : q.now?.title && !inRun(q) ? q.now.title : q.now?.albumName || q.name)
-  const liveId = live()?.liveQueueId
+  const liveId = live()?.queue?.id
   const m = mark()
   const row = (q) => {
     const on = q.id === liveId

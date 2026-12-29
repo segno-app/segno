@@ -21,13 +21,12 @@ func (s *Server) m3Error(w http.ResponseWriter, r *http.Request, err error) {
 
 func (s *Server) uploadPlays(w http.ResponseWriter, r *http.Request, p *principal) {
 	var in struct {
-		ClientNow string               `json:"clientNow"`
-		Plays     []playback.PlayInput `json:"plays"`
+		Plays []playback.PlayInput `json:"plays"`
 	}
 	if !s.readJSON(w, r, &in) {
 		return
 	}
-	res, err := s.Play.UploadPlays(r.Context(), p.User.ID, p.Device, in.ClientNow, in.Plays)
+	res, err := s.Play.UploadPlays(r.Context(), p.User.ID, p.Device, in.Plays)
 	if err != nil {
 		s.m3Error(w, r, err)
 		return

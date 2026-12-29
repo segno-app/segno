@@ -186,9 +186,6 @@ func runServer(log *slog.Logger) error {
 	play := playback.NewService(st, hub, log)
 	play.Cat = cat
 	cat.ResumeFeed = playback.FeedPoints // the feed's resume items (BP-CONN-28)
-	if cfg.ResumeWindowMinutes > 0 {
-		play.ResumeWindow = time.Duration(cfg.ResumeWindowMinutes) * time.Minute
-	}
 	if err := play.Start(ctx); err != nil {
 		return err
 	}

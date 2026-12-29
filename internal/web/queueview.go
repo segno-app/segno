@@ -222,7 +222,7 @@ type caption struct {
 	Text            string
 }
 
-func queueCaption(q *playback.Queue, kinds map[string]string, now time.Time) caption {
+func queueCaption(q *playback.Queue, active *playback.ActivePlayer, kinds map[string]string, now time.Time) caption {
 	songs := "Empty"
 	switch q.ItemCount {
 	case 0:
@@ -231,8 +231,8 @@ func queueCaption(q *playback.Queue, kinds map[string]string, now time.Time) cap
 	default:
 		songs = strconv.Itoa(q.ItemCount) + " songs"
 	}
-	if q.Lease != nil && q.State == "playing" {
-		return caption{PlayingOn: q.Lease.DeviceName, Kind: kinds[q.Lease.DeviceID], Text: songs}
+	if active != nil && q.State == "playing" {
+		return caption{PlayingOn: active.DeviceName, Kind: kinds[active.DeviceID], Text: songs}
 	}
 	var parts []string
 	if q.Station != "" {

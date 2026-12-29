@@ -37,8 +37,8 @@ func TestPlayerRefKind(t *testing.T) {
 	if got := kind(l.Queue.PlayedBy); got != "phone" || l.Queue.PlayedBy.DeviceName != "phone name" {
 		t.Fatalf("playedBy %+v kind %s", l.Queue.PlayedBy, got)
 	}
-	if l.LastPlayer == nil || l.LastPlayer.Kind != "phone" {
-		t.Fatalf("lastPlayer %+v", l.LastPlayer)
+	if l.ActivePlayer == nil || l.ActivePlayer.DeviceID != "phone" {
+		t.Fatalf("activePlayer %+v", l.ActivePlayer)
 	}
 	// A reported kind wins over the platform's; offline and signed out keep what was stored.
 	must("UPDATE devices SET kind_reported = 'tablet', token_hash = NULL WHERE id = 'phone'")

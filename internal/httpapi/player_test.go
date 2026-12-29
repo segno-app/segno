@@ -127,7 +127,7 @@ func TestPlayerSignIn(t *testing.T) {
 		want                       int
 	}{
 		{"GET", "/api/v1/me", "", "", 200},
-		{"POST", "/api/v1/live/command", cmd, srv.URL, 202},
+		{"POST", "/api/v1/live/command", cmd, srv.URL, 200},
 		{"POST", "/api/v1/live/command", cmd, "", 403},
 		{"POST", "/api/v1/live/command", cmd, "null", 403},
 		{"POST", "/api/v1/live/command", cmd, "http://evil.example", 403},

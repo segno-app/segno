@@ -310,21 +310,23 @@
   // The device chip: the same states as the server's liveChip (live.go), from the lease holder like the menu's check,
   // plus Reconnecting… while this page's socket is down.
   function chipOf(l) {
-    var q = l.queue, devs = l.devices || [];
-    if (q && (q.finished || q.itemCount === 0)) { // finished or empty: just the device Play goes to
-      var t = l.playTarget && l.playTarget.deviceName ? l.playTarget : l.lastPlayer, tp = '';
+    var q = l.queue, ap = l.activePlayer, devs = l.devices || [];
+    if (q && (q.finished || q.itemCount === 0)) {
+      var t = l.playTarget && l.playTarget.deviceName ? l.playTarget : null, tp = '';
       devs.forEach(function (d) { if (t && d.deviceId === t.deviceId) tp = d.kind; });
       if (t && t.deviceName) return { text: t.deviceName, cls: 'paused', kind: tp };
     }
-    if (q && q.lease) {
-      var p = '', name = q.lease.deviceName;
-      devs.forEach(function (d) { if (d.deviceId === q.lease.deviceId) { p = d.kind; name = d.deviceName; } });
+    if (q && ap) {
+      var p = '', name = ap.deviceName;
+      devs.forEach(function (d) { if (d.deviceId === ap.deviceId) { p = d.kind; name = d.deviceName; } });
       return q.state === 'playing' ? { text: name, cls: 'playing', kind: p } :
         { text: 'Paused on ' + name, cls: 'paused', kind: p };
     }
-    var lp = l.lastPlayer;
-    if (lp) return lp.online ? { text: 'Paused on ' + lp.deviceName, cls: 'paused', kind: lp.kind } :
-      { text: lp.deviceName + ' is offline', cls: 'offline', kind: lp.kind };
+    if (l.playTarget && l.playTarget.deviceName) {
+      var tk = '';
+      devs.forEach(function (d) { if (d.deviceId === l.playTarget.deviceId) tk = d.kind; });
+      return { text: 'Paused on ' + l.playTarget.deviceName, cls: 'paused', kind: tk };
+    }
     for (var i = 0; i < devs.length; i++) if (devs[i].online && devs[i].canPlay) return { text: 'Pick a device', cls: 'paused', kind: '' };
     return { text: 'No device online', cls: 'offline', kind: '' };
   }
@@ -358,7 +360,7 @@
   function renderOutputs(l) {
     var box = $('[data-live-outputs]');
     if (!box) return;
-    var q = l.queue, holder = q && q.lease ? q.lease.deviceId : '', playing = q && q.state === 'playing';
+    var q = l.queue, holder = l.activePlayer ? l.activePlayer.deviceId : '', playing = q && q.state === 'playing';
     var html = '';
     (l.devices || []).forEach(function (d) {
       if (!d.canPlay) return;
@@ -380,35 +382,35 @@
   function setText(sel, t) { var e = $(sel); if (e) e.textContent = t; }
 
   function apply(l) {
+    if (!l) return;
     last = l;
-    var q = l.queue;
-    if (pending && q && q.lease && q.lease.deviceId === pending.targetId && (!pending.needPlaying || q.state === 'playing')) setPending(null);
-    // The item count the server rendered is data-count (not the rows: a removed song is an "Unavailable song" row, but
-    // an empty card has none).
+    var q = l.queue, ap = l.activePlayer;
+    if (pending && ap && ap.deviceId === pending.targetId && (!pending.needPlaying || (q && q.state === 'playing'))) setPending(null);
     if ((q ? q.id : '') !== card.getAttribute('data-queue') || (q && q.itemCount !== +card.getAttribute('data-count')) ||
         (q && q.now && card.dataset.album && q.now.albumId !== card.dataset.album) ||
         (q && String(!!q.finished) !== (card.dataset.finished || 'false'))) {
-      if (inflight) reloadPending = true; else location.reload(); // another live queue, other items or another album: the server renders them
-      return;
-    }
-    var items = q && q.items ? q.items.join(',') : '';
-    if (lastItems !== null && items !== lastItems) { // shuffle or move: same count, other order
-      lastItems = items;
       if (inflight) reloadPending = true; else location.reload();
       return;
     }
-    lastItems = items;
+    var items = q && q.items ? q.items.join(',') : null;
+    if (items !== null) {
+      if (lastItems !== null && items !== lastItems) {
+        lastItems = items;
+        if (inflight) reloadPending = true; else location.reload();
+        return;
+      }
+      lastItems = items;
+    }
     showChip();
     renderOutputs(l);
     if (!q) return;
-    var playing = q.state === 'playing' && !!q.lease;
+    var playing = q.state === 'playing' && !!ap;
     if (nav) nav.hidden = !playing;
     card.classList.toggle('is-playing', playing);
     var tg = $('[data-live-toggle]');
     if (tg) tg.value = playing ? 'pause' : 'play';
     if (toggleBtn) {
-      var tipText = l.playTarget && l.playTarget.deviceName ? 'Play resumes on ' + l.playTarget.deviceName :
-        (l.lastPlayer && l.lastPlayer.online ? 'Play resumes on ' + l.lastPlayer.deviceName : 'Pick a device to play');
+      var tipText = l.playTarget && l.playTarget.deviceName ? 'Play resumes on ' + l.playTarget.deviceName : 'Pick a device to play';
       toggleBtn.innerHTML = playing ? PAUSE : PLAY;
       toggleBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
       toggleBtn.title = playing ? 'Pause' : tipText;
@@ -439,7 +441,7 @@
     // is gold while it plays (CSS, .live.is-playing). Auto-scroll keeps the current row's album block in view unless
     // the previous current row was off screen (never fight the user).
     var holderKind = '';
-    if (q.lease) (l.devices || []).forEach(function (d) { if (d.deviceId === q.lease.deviceId) holderKind = d.kind; });
+    if (ap) (l.devices || []).forEach(function (d) { if (d.deviceId === ap.deviceId) holderKind = d.kind; });
     var prev = card.querySelector('[data-live-rows] .trow.cur'), next = null;
     var prevVisible = prev ? onScreen(prev) : true;
     card.querySelectorAll('[data-live-rows] .trow[data-index]').forEach(function (b) {
@@ -490,12 +492,7 @@
       var e;
       try { e = JSON.parse(m.data); } catch (x) { return; }
       if (e.id) since = String(e.id);
-      if (e.type === 'live.updated') apply(e.data);
-      else if (e.type === 'command.done' || e.type === 'command.failed') {
-        if (pending && e.data.commandId === pending.id) setPending(null);
-        // superseded: the user picked another device or paused meanwhile, not an error
-        if (e.type === 'command.failed' && e.data.reason !== 'superseded') say(e.data.reason, e.data.by && e.data.by.deviceName);
-      }
+      if (e.type === 'live.updated') apply(e.data && e.data.live ? e.data.live : e.data);
       else if (e.type === 'resync') location.reload();
       retry = 1000;
     };

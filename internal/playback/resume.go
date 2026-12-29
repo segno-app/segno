@@ -291,3 +291,174 @@ func (s *Service) publish(user, device, typ string, data any) {
 		s.Push.Publish(user, device, typ, data)
 	}
 }
+
+// runBounds is the album run around index i (consecutive items of one album).
+func runBounds(albums []*string, i int) (int, int) {
+	if i < 0 || i >= len(albums) || albums[i] == nil {
+		return i, i
+	}
+	a := *albums[i]
+	start, end := i, i
+	for start > 0 && albums[start-1] != nil && *albums[start-1] == a {
+		start--
+	}
+	for end+1 < len(albums) && albums[end+1] != nil && *albums[end+1] == a {
+		end++
+	}
+	return start, end
+}
+
+type albumTracks struct {
+	first, last string
+	ids         map[string]bool
+}
+
+func albumEnds(ctx context.Context, db q, album string) albumTracks {
+	t := albumTracks{ids: map[string]bool{}}
+	if album == "" {
+		return t
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id FROM songs WHERE album_id = ? AND removed_at IS NULL "+
+		"ORDER BY disc, track IS NULL, track, sort_key, id", album)
+	if err != nil {
+		return t
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			if t.first == "" {
+				t.first = id
+			}
+			t.last, t.ids[id] = id, true
+		}
+	}
+	return t
+}
+
+func (t albumTracks) inQueue(items []string) bool {
+	if len(t.ids) < 2 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, id := range items {
+		if t.ids[id] {
+			seen[id] = true
+		}
+	}
+	return len(seen) == len(t.ids)
+}
+
+func nextOfAlbum(items []string, albums []*string, i int, album string) string {
+	for j := i + 1; j < len(items) && j < len(albums); j++ {
+		if albums[j] != nil && *albums[j] == album {
+			return items[j]
+		}
+	}
+	return ""
+}
+
+// runAlbum is the album of r's current item when all the album's tracks are in r, else "".
+func runAlbum(ctx context.Context, db q, r *row) string {
+	if r == nil || r.idx < 0 || r.idx >= len(r.items) {
+		return ""
+	}
+	album := albumIDs(ctx, db, r.items[r.idx:r.idx+1])[0]
+	if album == nil || !albumEnds(ctx, db, *album).inQueue(r.items) {
+		return ""
+	}
+	return *album
+}
+
+// NowPlayingAlbum is the album of the live queue's current whole-album run while it is actively playing.
+func (s *Service) NowPlayingAlbum(ctx context.Context, user string) string {
+	r, err := liveRow(ctx, s.St.R, user)
+	if err != nil {
+		return ""
+	}
+	return s.nowPlayingAlbum(ctx, s.St.R, user, r)
+}
+
+func (s *Service) nowPlayingAlbum(ctx context.Context, db q, _ string, r *row) string {
+	if r == nil || r.finished || !r.leased() || r.state != "playing" {
+		return ""
+	}
+	return runAlbum(ctx, db, r)
+}
+
+// markStarted moves user's lastStartedAt of the album and its non-compilation album artists to at.
+func markStarted(tx *store.Tx, user, album string, at int64) error {
+	const set = "last_started_at = max(coalesce(last_started_at, 0), ?)"
+	if err := catalog.TouchUserdata(tx, "albums", user, album, set, at); err != nil {
+		return err
+	}
+	rows, err := tx.Query("SELECT DISTINCT aa.artist_id FROM album_artists aa JOIN albums al ON al.id = aa.album_id "+
+		"WHERE aa.album_id = ? AND aa.role = 1 AND NOT coalesce(json_extract(al.doc, '$.isCompilation'), 0) "+
+		"ORDER BY aa.artist_id", album)
+	if err != nil {
+		return err
+	}
+	var artists []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			rows.Close()
+			return err
+		}
+		artists = append(artists, a)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, a := range artists {
+		if err := catalog.TouchUserdata(tx, "artists", user, a, set, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// updateAlbumResume updates or clears the album resume point after a track finishes in queueID.
+func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, finishedSong, album string) {
+	if s.Cat == nil || queueID == "" || album == "" {
+		return
+	}
+	r, err := load(ctx, s.St.R, user, queueID)
+	if err != nil || len(r.items) == 0 {
+		return
+	}
+	tracks := albumEnds(ctx, s.St.R, album)
+	if !tracks.inQueue(r.items) {
+		return
+	}
+	albums := albumIDs(ctx, s.St.R, r.items)
+	curIdx := -1
+	for i, sid := range r.items {
+		if sid == finishedSong {
+			curIdx = i
+			if i == r.idx || i == r.idx-1 {
+				break
+			}
+		}
+	}
+	if curIdx < 0 {
+		return
+	}
+	nextSong := nextOfAlbum(r.items, albums, curIdx, album)
+	if nextSong == "" {
+		s.dropResume(ctx, user, album)
+		return
+	}
+	_, order, err := s.albumOrder(ctx, user, album, true)
+	if err != nil {
+		return
+	}
+	for i, id := range order {
+		if id == nextSong {
+			_, _ = s.putResume(ctx, user, device, album, nextSong, i, 0, true)
+			_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, s.Now().UnixMilli()) })
+			return
+		}
+	}
+}

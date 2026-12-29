@@ -25,15 +25,13 @@ type EditInput struct {
 	CommandID string   `json:"commandId"`
 }
 
-// Edit is POST /live/edit.
-func (s *Service) Edit(ctx context.Context, user, device string, in EditInput) (*CommandResult, error) {
-	return s.once(ctx, user, device, in.CommandID, "edit", in, func(ctx context.Context) (*CommandResult, error) {
-		return s.edit(ctx, user, device, in)
-	})
+// Edit applies list edits to the live queue (used by the web player and bulk queue edits).
+func (s *Service) Edit(ctx context.Context, user, device string, in EditInput) (*CommandResponse, error) {
+	return s.edit(ctx, user, device, in)
 }
 
-func (s *Service) edit(ctx context.Context, user, device string, in EditInput) (*CommandResult, error) {
-	res := &CommandResult{CommandID: s.commandID(user, in.CommandID), Outcome: "applied"}
+func (s *Service) edit(ctx context.Context, user, device string, in EditInput) (*CommandResponse, error) {
+	res := &CommandResponse{}
 	if in.ArtistID != "" { // the same songs as load; an edit changes neither the name nor the modes
 		if in.Op != "append" && in.Op != "playNext" && in.Op != "insert" {
 			return nil, &ErrBadParam{"artistId", "only for append, playNext and insert"}
@@ -89,16 +87,14 @@ type djPick struct {
 	done           bool
 }
 
-// editWrite is the edit's write; locked says the caller holds refillMu.
-func (s *Service) editWrite(ctx context.Context, user, device string, in EditInput, res *CommandResult, pick **djPick, locked bool) error {
+func (s *Service) editWrite(ctx context.Context, user, device string, in EditInput, res *CommandResponse, pick **djPick, locked bool) error {
 	return s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
 		if err != nil {
 			return err
 		}
-		res.QueueID = r.id
 		before := append([]string{}, r.items...)
-		items, ranks, cur, curGone, err := applyEdit(r.items, r.ranks, r.idx, in)
+		items, eids, ranks, cur, curGone, err := applyEditEntries(r.items, r.entryIDs, r.ranks, r.idx, in)
 		if err != nil {
 			if _, ok := err.(*ErrConflict); ok {
 				return &ErrConflict{Code: "index_mismatch", Current: s.render(ctx, tx, r, device, true)}
@@ -127,6 +123,7 @@ func (s *Service) editWrite(ctx context.Context, user, device string, in EditInp
 				}
 				for i, so := range p.add {
 					items = append(items, so)
+					eids = append(eids, newEntryID())
 					if ranks != nil {
 						ranks = append(ranks, next+int64(i))
 					}
@@ -136,12 +133,19 @@ func (s *Service) editWrite(ctx context.Context, user, device string, in EditInp
 		}
 		read := r.version
 		live := r.livePos(ctx, tx, now)
-		r.items, r.ranks, r.idx = items, ranks, cur
+		r.items, r.entryIDs, r.ranks, r.idx = items, eids, ranks, cur
 		if r.ranks != nil && len(r.ranks) != len(r.items) {
 			r.ranks = nil
 		}
 		if curGone {
 			r.pos = 0
+			if len(r.items) == 0 {
+				r.state = "stopped"
+				r.clearLease()
+				r.playInstanceID = sql.NullString{}
+			} else {
+				r.rotatePlayInstance()
+			}
 		} else {
 			r.pos = live
 		}
@@ -149,27 +153,18 @@ func (s *Service) editWrite(ctx context.Context, user, device string, in EditInp
 		if !equal(before, r.items) {
 			r.finished = false
 		}
+		r.itemsVersion++
 		r.byDevice(device, now)
-		if err := s.persist(ctx, tx, r, read, now, ev); err != nil {
+		if err := save(tx, r, read); err != nil {
 			return err
 		}
-		s.updated(ctx, tx, ev, r, true)
-		if curGone {
-			s.resetTrack(r)
+		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
+			return err
 		}
-		// The holder's player learns of the change at once, also when the holder made it.
-		if r.leased() && s.present(r.holder()) {
-			if r.holder() != device {
-				ref := s.deviceRef(ctx, tx, r.holder())
-				res.Target = &ref
-			}
-			s.send(ctx, ev, user, device, r.holder(), map[string]any{"commandId": res.CommandID, "queueId": r.id,
-				"action": "items", "version": r.version, "args": map[string]any{"op": in.Op}})
-		}
-		res.Queue = s.render(ctx, tx, r, device, true)
+		ev.live(user, true)
+		res.Live = s.liveView(ctx, tx, user, device, r, true)
 		s.info("live edit", "op", in.Op, "queue", r.id, "device", s.deviceName(ctx, tx, device),
-			"client", s.deviceClient(ctx, tx, device), "version", r.version,
-			"items", len(r.items))
+			"itemsVersion", r.itemsVersion, "items", len(r.items))
 		return nil
 	})
 }
@@ -184,6 +179,184 @@ func outside(name string, guarded bool) error {
 		return errMismatch
 	}
 	return &ErrBadParam{name, "outside the items"}
+}
+
+// applyEditEntries mirrors applyEdit while preserving stable entryIDs across inserts, removes, and moves.
+func applyEditEntries(items, entryIDs []string, ranks []int64, cur int, in EditInput) ([]string, []string, []int64, int, bool, error) {
+	out := append([]string{}, items...)
+	eids := append([]string{}, entryIDs...)
+	for len(eids) < len(out) {
+		eids = append(eids, newEntryID())
+	}
+	var rk []int64
+	if ranks != nil {
+		rk = append([]int64{}, ranks...)
+	}
+	next := int64(0)
+	for _, r := range rk {
+		next = max(next, r+1)
+	}
+	need := func(p *int, name string, hi int, guarded bool) (int, error) {
+		if p == nil {
+			return 0, &ErrBadParam{name, "required for " + in.Op}
+		}
+		if *p < 0 {
+			return 0, &ErrBadParam{name, "outside the items"}
+		}
+		if *p > hi {
+			return 0, outside(name, guarded)
+		}
+		return *p, nil
+	}
+	insert := func(at int, ids []string) {
+		out = slices.Insert(out, at, ids...)
+		eids = slices.Insert(eids, at, makeEntryIDs(len(ids))...)
+		if rk != nil {
+			add := make([]int64, len(ids))
+			for i := range add {
+				add[i] = next + int64(i)
+			}
+			rk = slices.Insert(rk, at, add...)
+		}
+		if len(items) > 0 && at <= cur {
+			cur += len(ids)
+		}
+	}
+	removeAt := func(at, n int) bool {
+		out = slices.Delete(out, at, at+n)
+		eids = slices.Delete(eids, at, at+n)
+		if rk != nil {
+			rk = slices.Delete(rk, at, at+n)
+		}
+		gone := cur >= at && cur < at+n
+		switch {
+		case gone:
+			cur = min(at, max(len(out)-1, 0))
+		case cur >= at+n:
+			cur -= n
+		}
+		return gone
+	}
+	switch in.Op {
+	case "append", "playNext", "insert":
+		if len(in.SongIDs) == 0 {
+			return nil, nil, nil, 0, false, &ErrBadParam{"songIds", "required for " + in.Op}
+		}
+		at := len(out)
+		if in.Op == "playNext" && len(out) > 0 {
+			at = cur + 1
+		}
+		if in.Op == "insert" {
+			var err error
+			if at, err = need(in.At, "at", len(out), in.SongID != nil); err != nil {
+				return nil, nil, nil, 0, false, err
+			}
+			if in.SongID != nil {
+				want := ""
+				if at < len(out) {
+					want = out[at]
+				}
+				if *in.SongID != want {
+					return nil, nil, nil, 0, false, errMismatch
+				}
+			}
+		}
+		insert(at, in.SongIDs)
+	case "remove":
+		if len(in.Indices) > 0 {
+			idx := append([]int{}, in.Indices...)
+			if slices.Min(idx) < 0 {
+				return nil, nil, nil, 0, false, &ErrBadParam{"indices", "outside the items"}
+			}
+			for i, x := range idx {
+				if x >= len(out) {
+					return nil, nil, nil, 0, false, outside("indices", in.SongIDs != nil)
+				}
+				if in.SongIDs != nil && (i >= len(in.SongIDs) || out[x] != in.SongIDs[i]) {
+					return nil, nil, nil, 0, false, errMismatch
+				}
+			}
+			slices.Sort(idx)
+			idx = slices.Compact(idx)
+			gone := false
+			for i := len(idx) - 1; i >= 0; i-- {
+				gone = removeAt(idx[i], 1) || gone
+			}
+			return out, eids, rk, cur, gone, nil
+		}
+		at := in.From
+		if at == nil {
+			at = in.At
+		}
+		n := 1
+		if in.Count != nil {
+			n = *in.Count
+		}
+		if n < 1 {
+			return nil, nil, nil, 0, false, &ErrBadParam{"count", "outside the items"}
+		}
+		from, err := need(at, "from", len(out)-1, in.SongIDs != nil)
+		if err != nil {
+			return nil, nil, nil, 0, false, err
+		}
+		if from+n > len(out) {
+			return nil, nil, nil, 0, false, outside("count", in.SongIDs != nil)
+		}
+		if in.SongIDs != nil {
+			if len(in.SongIDs) != n || !equal(out[from:from+n], in.SongIDs) {
+				return nil, nil, nil, 0, false, errMismatch
+			}
+		}
+		gone := removeAt(from, n)
+		return out, eids, rk, cur, gone, nil
+	case "move":
+		idx, guard := in.Indices, in.SongIDs
+		switch {
+		case in.From != nil && len(idx) > 0:
+			return nil, nil, nil, 0, false, &ErrBadParam{"indices", "not together with from"}
+		case in.From != nil && in.SongIDs != nil:
+			return nil, nil, nil, 0, false, &ErrBadParam{"songIds", "with indices; from takes songId"}
+		case len(idx) > 0 && in.SongID != nil:
+			return nil, nil, nil, 0, false, &ErrBadParam{"songId", "with from; indices take songIds"}
+		case in.From != nil:
+			idx, guard = []int{*in.From}, nil
+			if in.SongID != nil {
+				guard = []string{*in.SongID}
+			}
+		case len(idx) == 0:
+			return nil, nil, nil, 0, false, &ErrBadParam{"from", "from or indices required for move"}
+		}
+		var err error
+		if out, eids, rk, cur, err = moveGroupEntries(out, eids, rk, cur, idx, guard, in.At); err != nil {
+			return nil, nil, nil, 0, false, err
+		}
+	default:
+		return nil, nil, nil, 0, false, &ErrBadParam{"op", "append, playNext, insert, remove or move"}
+	}
+	if len(out) > MaxItems {
+		return nil, nil, nil, 0, false, ErrTooManyItems
+	}
+	return out, eids, rk, cur, false, nil
+}
+
+func moveGroupEntries(items, entryIDs []string, ranks []int64, cur int, idx []int, guard []string, at *int) ([]string, []string, []int64, int, error) {
+	out, rk, newCur, err := moveGroup(items, ranks, cur, idx, guard, at)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	moving := make([]bool, len(items))
+	for _, x := range idx {
+		moving[x] = true
+	}
+	var blockIDs, restIDs []string
+	for i, eid := range entryIDs {
+		if moving[i] {
+			blockIDs = append(blockIDs, eid)
+		} else {
+			restIDs = append(restIDs, eid)
+		}
+	}
+	return out, slices.Insert(restIDs, *at, blockIDs...), rk, newCur, nil
 }
 
 // applyEdit returns the edited list, its ranks (shuffle on; nil = off), the current item's new index and whether the

@@ -68,11 +68,8 @@ func isBadParam(err error) bool { _, ok := err.(*ErrBadParam); return ok }
 func TestEditGroupMove(t *testing.T) {
 	e := newEnv(t)
 	e.p.setOnline("phone", "mac")
-	r, lease := e.playing("phone", "so_1", "so_2", "so_3", "so_4", "so_5", "so_6")
-	e.cmd("phone", CommandInput{Action: "jump", Index: ptr(1)}) // so_2 current
-	if _, err := e.write("phone", r.QueueID, lease, PlaybackInput{Kind: "heartbeat", PositionMs: ptr(int64(30000))}); err != nil {
-		t.Fatal(err)
-	}
+	q0 := e.playing("phone", "so_1", "so_2", "so_3", "so_4", "so_5", "so_6")
+	e.patch("phone", PlaybackPatch{QueueID: q0.ID, Index: ptr(1), PositionMs: 30000})
 	live := func() *Queue {
 		t.Helper()
 		l, err := e.s.Live(e.ctx, "u_1", "mac")
@@ -81,45 +78,28 @@ func TestEditGroupMove(t *testing.T) {
 		}
 		return l.Queue
 	}
-	q0 := live()
+	q0 = live()
 	e.p.take()
 	res, err := e.s.Edit(e.ctx, "u_1", "mac", EditInput{Op: "move", Indices: []int{4, 5}, At: ptr(0),
-		SongIDs: []string{"so_5", "so_6"}, CommandID: "c_move"})
+		SongIDs: []string{"so_5", "so_6"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	q := res.Queue
-	if fmt.Sprint(*q.Items) != "[so_5 so_6 so_1 so_2 so_3 so_4]" || q.CurrentIndex != 3 || q.Version != q0.Version+1 {
-		t.Fatalf("after the move: %v current %d version %d (was %d)", *q.Items, q.CurrentIndex, q.Version, q0.Version)
+	q := res.Live.Queue
+	if fmt.Sprint(*q.Items) != "[so_5 so_6 so_1 so_2 so_3 so_4]" || q.CurrentIndex != 3 || q.ItemsVersion != q0.ItemsVersion+1 {
+		t.Fatalf("after the move: %v current %d itemsVersion %d (was %d)", *q.Items, q.CurrentIndex, q.ItemsVersion, q0.ItemsVersion)
 	}
 	if q.PositionMs != q0.PositionMs || q0.PositionMs == 0 {
 		t.Fatalf("position %d, was %d", q.PositionMs, q0.PositionMs)
 	}
 	ev := e.p.take()
-	updated, cmds := 0, 0
-	for _, x := range ev {
-		switch {
-		case x.typ == "queue.updated":
-			updated++
-		case x.typ == "queue.command" && x.device == "phone":
-			cmds++
-			if m := x.data.(map[string]any); m["action"] != "items" || m["commandId"] != "c_move" {
-				t.Fatalf("holder's command %v", m)
-			}
-		}
+	if !has(ev, "live.updated") {
+		t.Fatalf("expected live.updated, got %v", ev)
 	}
-	if cmds != 1 {
-		t.Fatalf("holder got %d queue.command, want 1: %v", cmds, ev)
-	}
-	if updated != 1 {
-		t.Fatalf("%d queue.updated, want 1: %v", updated, ev)
-	}
-	// A guard written against the list before another edit: 409 index_mismatch with the current queue.
 	if _, err := e.s.Edit(e.ctx, "u_1", "mac", EditInput{Op: "move", Indices: []int{4, 5}, At: ptr(0),
 		SongIDs: []string{"so_5", "so_6"}}); code(err) != "index_mismatch" {
 		t.Fatalf("stale guard: %v", err)
 	}
-	// Two moves at once: both apply, one version step each, the current song still current.
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := range 2 {
@@ -136,10 +116,9 @@ func TestEditGroupMove(t *testing.T) {
 		}
 	}
 	end := live()
-	if end.Version != q.Version+2 || (*end.Items)[end.CurrentIndex] != "so_2" || len(*end.Items) != 6 {
-		t.Fatalf("after two moves: %v current %d version %d", *end.Items, end.CurrentIndex, end.Version)
+	if end.ItemsVersion != q.ItemsVersion+2 || (*end.Items)[end.CurrentIndex] != "so_2" || len(*end.Items) != 6 {
+		t.Fatalf("after two moves: %v current %d itemsVersion %d", *end.Items, end.CurrentIndex, end.ItemsVersion)
 	}
-	// guards belong to their form: songIds with indices, songId with from
 	for _, in := range []EditInput{
 		{Op: "move", From: ptr(0), At: ptr(1), SongIDs: []string{"so_5"}},
 		{Op: "move", Indices: []int{0}, At: ptr(1), SongID: ptr("so_5")},
@@ -151,22 +130,21 @@ func TestEditGroupMove(t *testing.T) {
 	}
 }
 
-// A jump sent from the Mac to the phone playing the queue carries the sender's songId to the phone (§7.9.8), so a
-// target whose list is older can tell before it plays.
-func TestRoutedJumpCarriesSongID(t *testing.T) {
+func TestRoutedJumpCarriesEntryAndSongID(t *testing.T) {
 	e := newEnv(t)
 	e.p.setOnline("phone", "mac")
-	e.playing("phone", "so_1", "so_2", "so_3")
+	q := e.playing("phone", "so_1", "so_2", "so_3")
+	entries := *q.Entries
 	e.p.take()
-	e.cmd("mac", CommandInput{Action: "jump", Index: ptr(2), SongID: ptr("so_3"), CommandID: "c_jump"})
+	e.cmd("mac", CommandInput{Action: "jump", EntryID: entries[2].EntryID, SongID: ptr("so_3")})
 	for _, x := range e.p.take() {
-		if x.typ == "queue.command" && x.device == "phone" {
-			args, _ := x.data.(map[string]any)["args"].(map[string]any)
-			if args["index"] != 2 || args["songId"] != "so_3" {
-				t.Fatalf("routed jump args %v", args)
+		if x.typ == "queue.control" && x.device == "phone" {
+			ctrl := x.data.(QueueControlData).Control
+			if ctrl["action"] != "jump" || ctrl["entryId"] != entries[2].EntryID || ctrl["songId"] != "so_3" {
+				t.Fatalf("routed jump control %+v", ctrl)
 			}
 			return
 		}
 	}
-	t.Fatal("the phone got no queue.command")
+	t.Fatal("the phone got no queue.control")
 }
