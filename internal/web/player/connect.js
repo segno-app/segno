@@ -25,6 +25,7 @@ export class Connect {
     this.index = 0
     this.playingEntryId = ''
     this.playInstanceId = ''
+    this.seenPlayIds = new Set()
     this.loaded = null
     this.songs = new Map()
     this.turn = 0
@@ -212,8 +213,9 @@ export class Connect {
       const pb = q.playback
       if (wasHere && prevQueueId === q.id) {
         const relocated = prevEntryId ? this.entries.findIndex((e) => e.entryId === prevEntryId) : -1
-        const cursorChanged = pb.entryId && (pb.entryId !== prevEntryId || (pb.playInstanceId && pb.playInstanceId !== prevPlayInstanceId))
-        if (relocated < 0 || (this.pendingPatches === 0 && cursorChanged)) {
+        const freshRestart = pb.playInstanceId && pb.playInstanceId !== prevPlayInstanceId && !this.seenPlayIds.has(pb.playInstanceId)
+        const entryChanged = this.pendingPatches === 0 && pb.entryId && pb.entryId !== prevEntryId
+        if (relocated < 0 || freshRestart || entryChanged) {
           this.playIndex(pb.index, pb.positionMs, pb.playInstanceId)
         } else {
           this.index = relocated
@@ -318,11 +320,15 @@ export class Connect {
     this.index = index
     this.playingEntryId = entry.entryId
     this.playInstanceId = playInstanceId || uuid()
+    this.rememberPlayId(this.playInstanceId)
     if (sendPatch) this.patchPlayback(false, positionMs)
     try {
       await this.need([entry.songId])
     } catch (e) {
-      if (turn === this.turn) this.problem(e)
+      if (turn === this.turn) {
+        this.problem(e)
+        this.pause()
+      }
       return
     }
     if (turn !== this.turn || !this.here) return
@@ -398,6 +404,15 @@ export class Connect {
       // Retain unacknowledged plays in storage for retry on reconnect.
     } finally {
       this.flushingPlays = false
+    }
+  }
+
+  rememberPlayId(id) {
+    if (!id) return
+    this.seenPlayIds.add(id)
+    if (this.seenPlayIds.size > 500) {
+      const oldest = this.seenPlayIds.values().next().value
+      this.seenPlayIds.delete(oldest)
     }
   }
 

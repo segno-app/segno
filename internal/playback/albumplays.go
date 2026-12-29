@@ -65,7 +65,13 @@ type albumPlay struct {
 // albumPasses walks plays (ordered by time, then rowid) and returns the times of the passes, leaving out the rows in
 // skip (BP-CONN-31 rules 2–4).
 func albumPasses(a albumTrackSet, plays []albumPlay, skip map[int64]bool) []int64 {
+	passes, _ := albumPassesWithAbsorbed(a, plays, skip)
+	return passes
+}
+
+func albumPassesWithAbsorbed(a albumTrackSet, plays []albumPlay, skip map[int64]bool) ([]int64, map[int64]bool) {
 	var passes []int64
+	absorbedRows := map[int64]bool{}
 	var kept []albumPlay
 	tail, tailAt := "", int64(0)
 	for _, p := range plays {
@@ -76,6 +82,7 @@ func albumPasses(a albumTrackSet, plays []albumPlay, skip map[int64]bool) []int6
 			absorbed := p.song == tail && p.at-tailAt <= tailWindow
 			tail = ""
 			if absorbed {
+				absorbedRows[p.rowid] = true
 				continue
 			}
 		}
@@ -93,7 +100,7 @@ func albumPasses(a albumTrackSet, plays []albumPlay, skip map[int64]bool) []int6
 			tail, tailAt, kept = a.missing(seen), p.at, nil
 		}
 	}
-	return passes
+	return passes, absorbedRows
 }
 
 // loadAlbumTracks reads the album's visible tracks.
@@ -136,11 +143,13 @@ func loadAlbumPlays(tx *store.Tx, user, album string) ([]albumPlay, error) {
 	return out, rows.Err()
 }
 
-// albumGain is what newly inserted plays did to an album: the passes they added and the time of its newest pass.
+// albumGain is what newly inserted plays did to an album: the passes they added, the time of its newest pass,
+// and any play rowids absorbed into a pass's tailWindow.
 type albumGain struct {
-	album string
-	added int
-	at    int64
+	album    string
+	added    int
+	at       int64
+	absorbed map[int64]bool
 }
 
 // addAlbumPlays adds to user's album the passes the rows in fresh add to the walk of user's plays (BP-CONN-31 rule 5):
@@ -155,7 +164,8 @@ func addAlbumPlays(tx *store.Tx, user, album string, fresh map[int64]bool) (albu
 	if err != nil {
 		return g, err
 	}
-	with := albumPasses(a, plays, nil)
+	with, absorbed := albumPassesWithAbsorbed(a, plays, nil)
+	g.absorbed = absorbed
 	g.added = len(with) - len(albumPasses(a, plays, fresh))
 	if g.added <= 0 {
 		g.added = 0

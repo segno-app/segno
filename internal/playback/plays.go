@@ -56,6 +56,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 	var gains []albumGain
 	var gone []deletedPoint
 	type finishedItem struct {
+		rowid                  int64
 		queueID, songID, album string
 		playedAt               int64
 	}
@@ -102,7 +103,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 				}
 				fresh[album][rowid] = true
 				if p.QueueID != "" {
-					finished = append(finished, finishedItem{queueID: p.QueueID, songID: p.SongID, album: album, playedAt: at.UnixMilli()})
+					finished = append(finished, finishedItem{rowid: rowid, queueID: p.QueueID, songID: p.SongID, album: album, playedAt: at.UnixMilli()})
 				}
 			}
 		}
@@ -113,10 +114,14 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 		}
 		sort.Strings(albums)
 		completedAt := map[string]int64{}
+		absorbedRows := map[int64]bool{}
 		for _, a := range albums {
 			g, err := addAlbumPlays(tx, user, a, fresh[a])
 			if err != nil {
 				return err
+			}
+			for rid := range g.absorbed {
+				absorbedRows[rid] = true
 			}
 			if g.added == 0 {
 				continue
@@ -132,13 +137,18 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			}
 			gone = append(gone, d...)
 		}
-		// Keep items played after any completed pass so restarts in the same batch retain progress.
-		if len(completedAt) > 0 {
+		// Keep items played after any completed pass (and not absorbed into a pass's tailWindow)
+		// so restarts in the same batch retain progress while absorbed final tracks do not reopen Continue Listening.
+		if len(completedAt) > 0 || len(absorbedRows) > 0 {
 			kept := finished[:0]
 			for _, f := range finished {
-				if cat, ok := completedAt[f.album]; !ok || f.playedAt > cat {
-					kept = append(kept, f)
+				if absorbedRows[f.rowid] {
+					continue
 				}
+				if cat, ok := completedAt[f.album]; ok && f.playedAt <= cat {
+					continue
+				}
+				kept = append(kept, f)
 			}
 			finished = kept
 		}

@@ -123,18 +123,32 @@ func (s *Service) GetResume(ctx context.Context, user, album string) (*ResumePoi
 }
 
 // putResume writes the user's point of the album at song (its index in the album) and pos.
-// When at > 0, an existing newer bookmark (updated_at > at) is preserved so stale offline
-// uploads cannot regress Continue Listening. Without create, only an existing point is updated.
+// Inside the write transaction it checks both user_albums.last_listened_at (when creating) and any
+// existing resume_points.updated_at so stale or concurrent offline uploads cannot recreate or regress
+// Continue Listening. Without create, only an existing point is updated.
 func (s *Service) putResume(ctx context.Context, user, device, album, song string, idx int, pos, at int64, create bool) (*ResumePoint, error) {
 	if at <= 0 {
 		at = s.Now().UnixMilli()
 	}
 	updated := false
 	err := s.St.WriteSeq(ctx, func(tx *store.Tx) error {
-		if !create {
+		if create {
+			var lastListened int64
+			if err := tx.QueryRowContext(ctx,
+				"SELECT coalesce(last_listened_at, 0) FROM user_albums WHERE user_id = ? AND album_id = ?",
+				user, album).Scan(&lastListened); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if lastListened > 0 && at <= lastListened {
+				return errNoPoint
+			}
+		} else {
 			var n int
-			tx.QueryRowContext(ctx, "SELECT count(*) FROM resume_points WHERE user_id = ? AND kind = 'album' AND target_id = ?",
-				user, album).Scan(&n)
+			if err := tx.QueryRowContext(ctx,
+				"SELECT count(*) FROM resume_points WHERE user_id = ? AND kind = 'album' AND target_id = ?",
+				user, album).Scan(&n); err != nil {
+				return err
+			}
 			if n == 0 {
 				return errNoPoint
 			}
@@ -461,14 +475,6 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	if s.Cat == nil || queueID == "" || album == "" {
 		return
 	}
-	// Never recreate or regress a Continue Listening bookmark from a play older than the album's latest pass.
-	var lastListened int64
-	_ = s.St.R.QueryRowContext(ctx,
-		"SELECT coalesce(last_listened_at, 0) FROM user_albums WHERE user_id = ? AND album_id = ?",
-		user, album).Scan(&lastListened)
-	if lastListened > 0 && playedAt <= lastListened {
-		return
-	}
 	r, err := load(ctx, s.St.R, user, queueID)
 	if err != nil || len(r.items) == 0 {
 		return
@@ -501,8 +507,9 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	}
 	for i, id := range order {
 		if id == nextSong {
-			_, _ = s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true)
-			_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, playedAt) })
+			if p, err := s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true); err == nil && p != nil {
+				_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, playedAt) })
+			}
 			return
 		}
 	}

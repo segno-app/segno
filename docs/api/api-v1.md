@@ -1322,9 +1322,9 @@ updatedBy: null}`).
 
 #### 7.9.11 Not offered
 
-The API has no endpoints to create, replace or pause a queue directly (use `load`, `new`, `/live/edit` and `pause`), no
-lease endpoints and no `lease.*` events. A station is started with `load {stationId}`. The apps have
-no end-of-queue setting of their own (§7.9.12) and upload no online plays (§7.9.13).
+The API has no endpoints to create, replace or pause a queue directly (use `POST /api/v1/live/command` and
+`POST /api/v1/live/edit`), no lease endpoints, and no `lease.*`, `queue.command`, `command.done` or `command.failed`
+events. A station is started with `load {stationId}`. The apps have no end-of-queue setting of their own (§7.9.12).
 
 #### 7.9.12 End of queue (Segno setting)
 
@@ -1333,51 +1333,22 @@ admin page it reads "At the end of a queue: Stop / Continue with [station]".
 - It is not part of the client API: the apps have no UI for it and don't read it. The admin page uses an internal admin
   route.
 - Values: `stop` (default) or a station id from the stations list. An unknown station is refused on the admin page.
-- **`stop`:** the holder plays the last song to its end, then writes `{state: stopped, finished: true, release: true}`.
-- **`station`:** the holder plays the last song to its end and writes `{state: stopped, finished: true, release: true}`
-  as with `stop`. When a **plain live** queue becomes finished this way (repeat off), Segno **switches to the station**:
-  the same as `load {stationId}` (that station's DJ queue continued at its place by the rules of §10.1, refilled, made
-  live), routed by the Play rule to the device that was playing. That device gets the usual `queue.command` (`switch`)
-  with a new lease and plays it; a short gap between the albums is accepted. A DJ queue left more than 12 hours ago
-  starts its current song from 0:00.
-  - It is Segno's own command: the device confirms it with `Segno-Command` as usual. If it answers any
-    `Segno-Command-Error`, or nothing within `resultTimeoutMs` (6 s), the DJ queue gives its lease back
-    (the device gets `stop {reason: "expired"}`, the one use of `expired`) and the finished album queue is the live
-    queue again (nothing plays). This revert happens only while the DJ queue is still live with that lease at the
-    switch's version; anything the user did meanwhile (a transfer included) wins.
+- **`stop`:** the active player plays the last song to its end, then sends `PATCH /api/v1/live/playback { queueId,
+  positionMs, finished: true }`.
+- **`station`:** the active player plays the last song to its end and sends `PATCH /api/v1/live/playback { queueId,
+  positionMs, finished: true }` as with `stop`. When a **plain live** queue finishes this way (repeat off), Segno
+  **switches directly to the station** in one step: the station's DJ queue (continued at its place by §10.1, refilled,
+  made live) becomes the live queue with the finishing device as `activePlayer` (`activationKind: "play"`), broadcasting
+  `live.updated` with full `entries[]`. A DJ queue left more than 12 hours ago starts its current song from 0:00.
   - Album queues are never changed: nothing is appended to them, they never become DJ queues. The DJ queue stays
     hidden (left out of `GET /queues`).
   - The DJ queue's `updatedBy` (and `createdBy` when it is new) is the device that was playing.
-  - Logged as "end of queue" (queue, station, device, commandId), and "end of queue reverted" on a failure.
+  - Logged as "end of queue" (queue, station, device).
 - No app starts a station at queue end.
 - **Announced in the live view**: `endOfQueue {stationId, name} | null` (§7.9.3) says which station follows the live
   queue, so an app can show it before the switch. It mirrors the switch's own condition: a station is set, the live queue
   is a plain queue (not a DJ queue), repeat is off, and it is not finished yet. While the switch is under way the
-  finished queue keeps it (below).
-- **Event order**: the finished queue keeps `endOfQueue` set until the switch resolves, so a client can tell
-  "the station is coming" from "nothing follows" at every step. Each step is one `live.updated` to every device unless it
-  says otherwise; the holder's own `PATCH` answer is the Queue and carries no `endOfQueue`.
-  1. **The finishing write** (`{state: stopped, finished: true, release: true}`) commits: `live.updated` with the
-     finished album queue live, `lastPlayer: null`, and still `endOfQueue {stationId, name}`.
-  2. Then one of:
-     - **Switch** (the station start commits): the device gets `queue.command` (`switch`) with a new lease, then
-       `live.updated` with the DJ queue live, `endOfQueue: null` (the DJ queue refills itself), `playTarget` the device.
-       Its confirming write sends the usual `live.updated` (`lastPlayer.state: playing`). Nothing more about the album
-       queue.
-     - **Failure before the switch commits** (`nothing_to_play`, or any other error before the station start's write):
-       nothing is sent to the device; `live.updated` with the finished album queue still live and `endOfQueue: null`.
-       Logged "end of queue reverted" with the reason.
-     - **Nobody to play it** (the device went offline: the start is answered `no_player` after its write): the DJ
-       queue was made live without a lease, so `live.updated` with the DJ queue live, then at once `live.updated`
-       with the finished album queue live again and `endOfQueue: null`.
-     - **Revert** (the switch committed, then the device answered any `Segno-Command-Error` or nothing within 6 s): as
-       Switch first; then, on no answer, the device (if still online) gets `stop {reason: "expired", leaseId}`; after a
-       `Segno-Command-Error` it has already given the lease back with that write. `live.updated` follows with the
-       finished album queue live again and `endOfQueue: null`. If the user did something meanwhile, that action stands;
-       the revert still sends one `live.updated`, which shows that state.
-  - When the user acts before step 2 (another `load`, `switch`, a play here), the switch is skipped ("end of queue
-    skipped"); the user's command sends its own `live.updated`, and the finished queue, if it is ever live again, shows
-    `endOfQueue: null`.
+  finished queue keeps `endOfQueue` armed until the station switch publishes the DJ queue (or disarms if skipped/failed).
 
 #### 7.9.13 Play counts
 
@@ -1661,8 +1632,10 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
    send heartbeats every `connect.heartbeatMs` (30 s). On `409 not_active`, stop local playback. Submit completed songs
    at song end via `POST /api/v1/plays` tagged with `playback.playInstanceId`. On app quit, pause (if active) and close
    the push socket with `4000` ("quit").
-9. **Offline claim**: on reconnect after offline playback, flush pending `POST /api/v1/plays` and optionally send
-   `POST /api/v1/live/command { "action": "claim", "queueId": "…", "entryId": "…", "positionMs": …, "playInstanceId": "…" }`.
+9. **Offline claim**: on reconnect after offline playback, flush pending `POST /api/v1/plays` and fetch `GET /live`. If
+   another device is already actively playing (`activePlayer != null && activePlayer.deviceId != self`), yield and stop
+   local audio; otherwise (when still playing offline) send
+   `POST /api/v1/live/command { "action": "claim", "queueId": "…", "entryId": "…", "songId": "…", "positionMs": …, "playInstanceId": "…" }`.
 10. **Never** create a queue, write items, or start playback unsolicited on launch or foreground resume.
 
 **Who does what**

@@ -866,3 +866,41 @@ func TestClaimDifferentQueuePublishesFullEntries(t *testing.T) {
 		t.Fatal("expected live.updated broadcast with full entries when claim changed live queue")
 	}
 }
+
+func TestAbsorbedFinalTrackDoesNotReopenBookmark(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	// Add a 4th equal-length track to al_1 so 3/4 tracks (75% > 2/3) completes the pass and track 3 is absorbed.
+	if _, err := e.s.St.W.Exec("INSERT INTO songs(id, album_id, library_id, path, path_noext, title, sort_key, title_key, disc, track, " +
+		"duration_ms, content_hash, size_bytes, mtime, doc, created_at, updated_at, changed_seq) " +
+		"VALUES('so_8', 'al_1', 'main', 'so_8', 'so_8', 'so_8', x'00', '', 1, 4, 200000, '', 0, 0, '{}', 0, 0, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	e.s.St.W.Exec("UPDATE albums SET song_count = 4 WHERE id = 'al_1'")
+	e.p.setOnline("phone")
+
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	if len(entries) != 4 {
+		t.Fatalf("expected 4 tracks in al_1, got %d", len(entries))
+	}
+	t1, t2, t3, t4 := entries[0].SongID, entries[1].SongID, entries[2].SongID, entries[3].SongID
+
+	// Upload tracks 1, 2, 4 (completes pass at 600 s), then track 3 (absorbed at 800 s) in one batch.
+	e.advance(20 * time.Minute)
+	base := e.now.Add(-15 * time.Minute)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{
+		{PlayInstanceID: "pi-abs-1", SongID: t1, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.UnixMilli())},
+		{PlayInstanceID: "pi-abs-2", SongID: t2, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(200 * time.Second).UnixMilli())},
+		{PlayInstanceID: "pi-abs-4", SongID: t4, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(400 * time.Second).UnixMilli())},
+		{PlayInstanceID: "pi-abs-3", SongID: t3, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(600 * time.Second).UnixMilli())},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := e.listens("al_1"); n != 1 {
+		t.Fatalf("expected 1 album pass, got %d", n)
+	}
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("absorbed track 3 must NOT reopen Continue Listening bookmark, got %+v (err=%v)", rp, err)
+	}
+}
