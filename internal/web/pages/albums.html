@@ -10,7 +10,7 @@
 <label for="q" class="sr">Search the library</label>
 <div class="bigsearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#85837D" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
 <input id="q" name="q" type="search" value="{{.Q}}" placeholder="Search artists, albums, tracks…" data-search><span class="kbd" aria-hidden="true">/</span></div>
-<p class="note">Filters: <a class="mono" href="/?q=media:cd">media:cd</a> · <a class="mono" href="/?q=media:vinyl">media:vinyl</a> · <span class="mono">label:"century media"</span> · <span class="mono">genre:thrash</span> · <span class="mono">tag:american</span> · <span class="mono">year:1969</span> or <span class="mono">year:1990-1999</span>, combined with words.</p>
+<p class="note">Filters: <a class="mono" href="/?q=media:cd">media:cd</a> · <a class="mono" href="/?q=media:vinyl">media:vinyl</a> · <span class="mono">label:"century media"</span> · <span class="mono">genre:thrash</span> · <span class="mono">year:1969</span> or <span class="mono">year:1990-1999</span>, combined with words.</p>
 </form>
 {{if .Q}}
 {{if .D.Artists}}<section class="group"><header><h2>Artists</h2><span>{{len .D.Artists}}</span></header>

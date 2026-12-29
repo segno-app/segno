@@ -33,7 +33,7 @@ func stationStore(t *testing.T) (*store.Store, func(id, artist string, rating in
 				t.Fatal(err)
 			}
 		}
-		doc, _ := json.Marshal(map[string]any{"tags": tags})
+		doc, _ := json.Marshal(map[string]any{"genres": tags})
 		if _, err := st.W.Exec("INSERT INTO albums(id, library_id, dir, name, sort_name, sort_key, letter, artist_sort_key, "+
 			"name_key, artist_key, doc, created_at, updated_at, changed_seq, song_count) "+
 			"VALUES(?, 'main', ?, ?, ?, x'00', 'A', x'00', '', '', ?, 0, 0, 1, 1)", id, id, id, id, string(doc)); err != nil {

@@ -61,8 +61,8 @@ func days(d float64) string { return strconv.FormatFloat(d, 'f', -1, 64) }
 // Calm and Energy (REQ-DJ-02): dislikes are the only judgement. An album the user has disliked on
 // neither station is not judged yet and the tags decide: Calm unless the album has a harsh tag or one of its album
 // artists (role 1, Various Artists aside) has a non-removed album with one; Energy unless the album itself has a calm tag (so plain rock may
-// play on both). Once it has a dislike on either station, only the dislikes decide (the disliked station's own dislike already keeps it out through stationAlbums). Tags are the
-// album's ($.tags: the sidecar's, else the files' GENRE, BP-TAG-06), lower-cased with '-', '.' and '/' read as spaces, matched by substring.
+// play on both). Once it has a dislike on either station, only the dislikes decide (the disliked station's own dislike already keeps it out through stationAlbums). Genres are the
+// album's ($.genres: the sidecar's tags, else the files' GENRE, BP-TAG-06), lower-cased with '-', '.' and '/' read as spaces, matched by substring.
 var harshTerms = []string{"death", "black", "grind", "thrash", "sludge", "punk", "extreme", "groove metal"}
 
 // calmTerms keep a not-judged album off Energy, matched only on tags without "metal" (REQ-DJ-02).
@@ -97,9 +97,9 @@ func likeAny(terms []string) string {
 	return "(" + strings.Join(s, " OR ") + ")"
 }
 
-// tagged is true when album alias has a tag matching cond.
+// tagged is true when album alias has a genre matching cond.
 func tagged(alias, cond string) string {
-	return "EXISTS (SELECT 1 FROM json_each(" + alias + ".doc, '$.tags') g WHERE " + cond + ")"
+	return "EXISTS (SELECT 1 FROM json_each(" + alias + ".doc, '$.genres') g WHERE " + cond + ")"
 }
 
 // stationAlbums is the albums a station draws from for a user (alias a; args ?1 user, ?2 station; station condition

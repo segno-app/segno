@@ -1138,14 +1138,14 @@ playback/state updates unless the queue's entry list changed.
     "entries": [{ "entryId": "e_1", "songId": "so_1", "albumId": "al_1", "durationMs": 562000 }],
     "itemsOmitted": false,
     "playback": { "entryId": "e_1", "songId": "so_1", "index": 0, "positionMs": 61000, "playInstanceId": "93fffb40-…" },
-    "items": ["so_1", "so_2"], "albumIds": ["al_1", "al_1"], "itemCount": 2,
-    "currentIndex": 0, "positionMs": 61000, "positionAt": "2026-11-23T17:40:00.000Z", "positionMsAt": 64200,
+    "itemCount": 2,
+    "positionAt": "2026-11-23T17:40:00.000Z", "positionMsAt": 64200,
     "state": "playing", "version": 7,
     "now": {
       "songId": "so_1", "title": "So What", "artistName": "Miles Davis", "artistId": "ar_1", "year": 1959,
       "albumId": "al_1", "albumName": "Kind of Blue",
       "cover": { "id": "cv_1", "etag": "…", "sizes": [192, 472, 960, 1440], "original": { "width": 1400, "height": 1400 } },
-      "durationMs": 562000, "albumRating": 4, "albumStarredAt": null, "songRating": 0, "songStarredAt": null
+      "durationMs": 562000, "albumRating": 4
     }
   },
   "activePlayer": { "deviceId": "d_phone", "deviceName": "Pixel", "expiresAt": "2026-11-23T17:41:10.000Z",
@@ -1478,12 +1478,12 @@ decides how a queue's songs are listed.
   albums is not in a run.
 - The gain rule below uses runs of **2 or more**; display uses the album block rule.
 
-*Album block rule* (display of a queue's songs: the queue sheet, the web Queues page, `fields=runs`):
+*Album block rule* (display of a queue's songs: the queue sheet, the web Queues page, `include=runs`):
 - An **album block** is an album run (rule above) of **at least 3** items: consecutive items with the same `albumId`,
   in any track order. Disc and track numbers are not compared. A missing song never belongs to a block.
 - A block shows as the album (header with cover, name, album artist; disc headers when it spans discs); **every other
   item is a plain row**, also in a run of 1 or 2 songs of one album.
-- Everything needed is `albumIds` (§7.1), so a client computes blocks offline too; `fields=runs` gives the same
+- Everything needed is `entries[].albumId` (§7.1), so a client computes blocks offline too; `include=runs` gives the same
   blocks.
 - Examples (one album, tracks in queue order): 1, 2, 3 is a block; 2, 3, 4 is a block; 3, 1, 2 is a block; 1, 2 is
   plain; 1, 2, another album's song, 3 is four plain rows; the album twice with something in between is two blocks.
@@ -1502,11 +1502,11 @@ decides how a queue's songs are listed.
 - **Gain values and peaks** are on the Song (`replayGain {trackGainDb, trackPeak, albumGainDb, albumPeak}`, §4.5:
   computed by Segno, else from tags; members null when unknown). The apps read the songs with the queue
   (`include=songs`) or from their index.
-- **Album per item:** `albumIds` on every Queue (with `items`): an array parallel to `items`, holding each item's album
-  id or `null` for a missing song. It is part of the Queue object itself, so a cached queue (Android offline) keeps it.
-  It is in `GET /live`, `live.updated`, `GET /queues/{id}` and every command/edit answer that carries a full queue. The
-  apps compute the runs (rule above) and the gain (Song `replayGain`) locally from it, without extra reads.
-- `GET /queues/{id}?fields=runs` gives `runs: [{albumId, start, count, albumName, artistName, cover, title?}]`, computed
+- **Album per item:** each entry in `entries[]` carries `albumId` (omitted / `null` for a missing song). It is part of
+  the Queue object itself, so a cached queue (Android offline) keeps it. It is in `GET /live`, `live.updated` (when
+  `itemsOmitted` is false), `GET /queues/{id}` and every command answer that carries a full queue. The apps compute the
+  runs (rule above) and the gain (Song `replayGain`) locally from it, without extra reads.
+- `GET /queues/{id}?include=runs` gives `runs: [{albumId, start, count, albumName, artistName, cover, title?}]`, computed
   with the album block rule (blocks and single songs, §7.1), for other screens; consecutive missing items form one run
   with `albumId: null`. There is no `runs` in `GET /live` or `live.updated`: they would add a few KB per update, carry
   no disc sections, and the apps recompute anyway.
@@ -1582,8 +1582,8 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
 4. **Play something** (album, playlist, artist, songs, station): `POST /api/v1/live/command { "action": "load", … }`.
    **Shuffle / repeat**: `{ "action": "set_shuffle", "enabled": bool }`, `{ "action": "set_repeat", "mode": "off" | "all" | "one" }`.
    **Save as playlist**: `POST /api/v1/live/save-as-playlist { "name": "…" }`. **Clear / New Queue**: `{ "action": "clear" }` / `{ "action": "new_queue" }`.
-5. **Edit**: `POST /api/v1/live/command` (`edit_insert`, `edit_remove`, `edit_move` with `entryId` / `baseItemsVersion`)
-   or `POST /api/v1/live/edit` (with optional `songId`/`songIds` guards).
+5. **Edit**: `POST /api/v1/live/command` (`edit_insert`, `edit_remove`, `edit_move` with `entryId`/`entryIds` and
+   optional `baseItemsVersion`).
 6. **Output menu**: `POST /api/v1/live/command { "action": "transfer", "toDeviceId": "…" }` (yourself included).
    **Queues list**: `{ "action": "switch", "queueId": "…" }`. **DJ controls**: `skipAlbum`, `dislike`.
 7. **Becoming / leaving `activePlayer`**: every `200 { live }` and `live.updated` is authoritative. When
@@ -1905,7 +1905,7 @@ and `serverTime` is when the frame was written to the socket (§7.9.2).
 Segno Connect v2 events (§7.9):
 - `live.updated` (all of the user's devices; also sent right after `hello`): `{ liveRevision, serverTime, live }`.
 - `queue.control` (the active player's socket only): `{ queueId, control }`.
-- `userdata.updated` (the user's devices): `{ kind, id, rating, starredAt, updatedBy, playCount?, lastPlayedAt?,
+- `userdata.updated` (the user's devices): `{ kind, id, rating?, updatedBy, playCount?, lastPlayedAt?,
   lastListenedAt?, lastStartedAt? }`.
 
 There are no `lease.*`, `queue.command`, `command.done` or `command.failed` events.

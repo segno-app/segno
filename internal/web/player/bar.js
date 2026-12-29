@@ -302,10 +302,8 @@ function queueRows(list) {
   let next = null // after songs were removed with the keyboard: the place that is selected then
   let entries = []
   const entryIdsOf = (places) => places.map((i) => entries[i]?.entryId).filter(Boolean)
-  const remove = (places) => {
-    const entryIds = entryIdsOf(places)
-    return entryIds.length ? connect.edit('edit_remove', { entryIds }) : false
-  }
+  const removeIds = (entryIds) => (entryIds.length ? connect.edit('edit_remove', { entryIds }) : false)
+  const remove = (places) => removeIds(entryIdsOf(places))
   const picks = new Selection(list, { remove: async (places) => {
     next = places[0]
     if (!await remove(places)) next = null
@@ -315,16 +313,21 @@ function queueRows(list) {
     const together = places.at(-1) - places[0] === places.length - 1
     return together && gap >= places[0] && gap <= places.at(-1) + 1 ? null : gap - places.filter((i) => i < gap).length
   }
-  const move = (places, gap) => {
-    const toIndex = places.length ? landing(places, gap) : null
-    const entryIds = entryIdsOf(places)
-    return toIndex !== null && entryIds.length > 0 && connect.edit('edit_move', { entryIds, toIndex })
+  const placesOf = (entryIds) => entryIds.map((eid) => entries.findIndex((e) => e.entryId === eid)).filter((i) => i >= 0).sort((a, b) => a - b)
+  const moveIds = (entryIds, gap) => {
+    const curPlaces = placesOf(entryIds)
+    const toIndex = curPlaces.length ? landing(curPlaces, gap) : null
+    return toIndex !== null && connect.edit('edit_move', { entryIds, toIndex })
   }
   dropTarget(list, {
     size: () => picks.songs.length,
-    lands: (what, gap) => !what.indices || landing(what.indices, gap) !== null,
+    lands: (what, gap) => {
+      if (!what.entryIds) return true
+      const cur = placesOf(what.entryIds)
+      return cur.length > 0 && landing(cur, gap) !== null
+    },
     async drop(what, gap) {
-      if (what.indices) return move(what.indices, gap)
+      if (what.entryIds) return moveIds(what.entryIds, gap)
       try {
         const music = what.artistId ? { artistId: what.artistId } : { songIds: typeof what.songIds === 'function' ? await what.songIds() : what.songIds }
         const pos = gap === 0 ? { at: 'start' } : gap < entries.length && entries[gap - 1] ? { afterEntryId: entries[gap - 1].entryId } : { at: 'end' }
@@ -336,16 +339,21 @@ function queueRows(list) {
   })
   const menuFor = (el, song) => () => {
     const places = picks.meant(el)
+    const targetIds = entryIdsOf(places)
     const now = connect.currentIndex
-    const others = places.filter((i) => i !== now) // the song that plays stays where it is
+    const moveTargetIds = entryIdsOf(places.filter((i) => i !== now)) // the song that plays stays where it is
     return [
       { label: 'Play', icon: 'play', act: el.act },
-      { label: 'Play Next', act: () => move(others, now + 1) },
+      { label: 'Play Next', act: () => {
+        const playingId = entries[connect.currentIndex]?.entryId
+        const ids = moveTargetIds.filter((eid) => eid !== playingId)
+        return ids.length ? moveIds(ids, connect.currentIndex + 1) : false
+      } },
       'line',
       { label: 'Show Album', act: () => app.go('/album/' + song.albumId) },
       song.artists?.[0] && { label: 'Show Artist', act: () => app.go('/artist/' + song.artists[0].id) },
       'line',
-      { label: 'Remove from Queue', act: () => remove(places) },
+      { label: 'Remove from Queue', act: () => removeIds(targetIds) },
     ]
   }
   return {
@@ -357,7 +365,7 @@ function queueRows(list) {
       return dragSource(el, () => {
         const indices = picks.meant(el)
         const own = indices.length === el.span[1] - el.span[0]
-        return { title: own ? title : count(indices.length, 'song'), indices, songIds: picks.ids(indices), from: own ? el : picks.entry(indices[0]) }
+        return { title: own ? title : count(indices.length, 'song'), indices, entryIds: entryIdsOf(indices), songIds: picks.ids(indices), from: own ? el : picks.entry(indices[0]) }
       })
     },
     song(s, i, options) {

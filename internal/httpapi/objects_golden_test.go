@@ -20,7 +20,7 @@ func TestAPIObjectGoldens(t *testing.T) {
 	e.do("GET", "/api/v1/albums/"+albums.Items[0].ID+"?include=songs", "", 200, &album)
 	var pl struct{ ID string }
 	e.do("POST", "/api/v1/playlists", `{"name":"Mix","songIds":["`+album.Songs[0].ID+`"]}`, 201, &pl)
-	e.st.W.Exec(`UPDATE albums SET doc = json_set(doc, '$.genres', json('["Thrash"]'), '$.tags', json('["American"]'))`)
+	e.st.W.Exec(`UPDATE albums SET doc = json_set(doc, '$.genres', json('["Thrash"]'))`)
 	// A changes page from the head: one userdata upsert (a snapshot page lists random ids in id order, so its names
 	// would move between runs).
 	var head struct{ Cursor string }

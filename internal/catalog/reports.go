@@ -158,7 +158,7 @@ func (c *Catalog) FindAlbumIDs(ctx context.Context, q AlbumQuery) []string {
 		args = append(args, "%"+q.Genre+"%")
 	}
 	if q.Tag != "" {
-		where += " AND EXISTS (SELECT 1 FROM json_each(a.doc, '$.tags') g WHERE g.value LIKE ?)"
+		where += " AND EXISTS (SELECT 1 FROM json_each(a.doc, '$.genres') g WHERE g.value LIKE ?)"
 		args = append(args, "%"+q.Tag+"%")
 	}
 	if q.YearFrom != "" {

@@ -82,9 +82,19 @@ func TestEditGroupMove(t *testing.T) {
 		{Action: "edit_move", EntryID: curEntries[0].EntryID, EntryIDs: []string{curEntries[1].EntryID}, ToIndex: ptr(1)},
 		{Action: "edit_move", EntryIDs: []string{curEntries[0].EntryID, curEntries[0].EntryID}, ToIndex: ptr(1)},
 		{Action: "edit_move", EntryID: curEntries[0].EntryID},
+		{Action: "edit_insert", SongID: ptr("so_1"), SongIDs: &[]string{"so_2"}},
 	} {
 		if _, _, err := e.s.Command(e.ctx, "u_1", "mac", in); !isBadParam(err) {
 			t.Errorf("%+v: %v, want 400", in, err)
+		}
+	}
+	for _, to := range []int{-1, 6} {
+		if _, _, err := e.s.Command(e.ctx, "u_1", "mac", CommandInput{
+			Action:  "edit_move",
+			EntryID: curEntries[0].EntryID,
+			ToIndex: ptr(to),
+		}); code(err) != "index_mismatch" {
+			t.Errorf("toIndex=%d: %v, want index_mismatch", to, err)
 		}
 	}
 }

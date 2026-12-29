@@ -15,7 +15,7 @@ func TestAlbumPageGenres(t *testing.T) {
 	var albums struct{ Items []catalog.Album }
 	e.do("GET", "/api/v1/albums?sort=name&limit=100", "", 200, &albums)
 	id := albums.Items[0].ID
-	e.st.W.Exec(`UPDATE albums SET doc = json_set(doc, '$.genres', json('["Post-Rock"]'), '$.tags', json('["Post-Rock"]'))`)
+	e.st.W.Exec(`UPDATE albums SET doc = json_set(doc, '$.genres', json('["Post-Rock"]'))`)
 	e.do("PUT", "/api/v1/albums/"+id+"/rating", `{"rating":3}`, 200, nil)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()

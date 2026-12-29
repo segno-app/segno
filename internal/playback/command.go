@@ -872,6 +872,9 @@ func (s *Service) cmdEditInsert(ctx context.Context, user, device string, in Com
 		}
 		add = ids
 	case in.SongIDs != nil:
+		if in.SongID != nil && *in.SongID != "" {
+			return nil, 0, &ErrBadParam{"songIds", "not together with songId"}
+		}
 		if len(*in.SongIDs) == 0 {
 			return nil, 0, &ErrBadParam{"songIds", "must not be empty"}
 		}
@@ -1000,9 +1003,6 @@ func (s *Service) cmdEditMove(ctx context.Context, user, device string, in Comma
 		return nil, 0, &ErrBadParam{"entryId", "entryId or entryIds required for edit_move"}
 	}
 	to := *in.ToIndex
-	if to < 0 {
-		return nil, 0, &ErrBadParam{"toIndex", "must be >= 0"}
-	}
 	resp, err := s.editWith(ctx, user, device, "edit_move", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
 			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
@@ -1018,7 +1018,7 @@ func (s *Service) cmdEditMove(ctx context.Context, user, device string, in Comma
 			}
 			picked[idx] = true
 		}
-		if to > len(r.items)-len(picked) {
+		if to < 0 || to > len(r.items)-len(picked) {
 			return nil, nil, nil, 0, false, false, errMismatch
 		}
 		// Partition into kept entries and moved block (preserving queue order inside the block).
