@@ -95,21 +95,6 @@ func (s *Service) liveAlbums(ctx context.Context, user string, albums []*catalog
 	return out, nil
 }
 
-// WithoutResume is items with every LiveAlbum's resume left out: what an album list's ETag is computed over
-// (BP-CONN-28), so a point that moves with every track does not invalidate every cached page.
-func WithoutResume(items []any) []any {
-	out := make([]any, len(items))
-	for i, it := range items {
-		if la, ok := it.(*LiveAlbum); ok {
-			cp := *la
-			cp.Resume = nil
-			it = &cp
-		}
-		out[i] = it
-	}
-	return out
-}
-
 // RecentPage is the cursor-list answer of sort=recent (§2.5 cursor lists).
 type RecentPage struct {
 	Items   []any  `json:"items"`

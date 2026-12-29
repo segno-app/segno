@@ -43,7 +43,6 @@ type AlbumDoc struct {
 	ReleaseDate         *Date      `json:"releaseDate"`
 	OriginalReleaseDate *Date      `json:"originalReleaseDate"`
 	Genres              []string   `json:"genres"` // the sidecar's genre tags, else the files' GENRE (BP-TAG-06)
-	Tags                []string   `json:"tags"`   // the same list, for the clients
 	ReleaseTypes        []string   `json:"releaseTypes"`
 	RecordLabel         *string    `json:"recordLabel"`
 	CatalogNumber       *string    `json:"catalogNumber"`
@@ -90,7 +89,6 @@ type SongDoc struct {
 	DiscSubtitle    *string  `json:"discSubtitle"`
 	SampleCount     *int64   `json:"sampleCount"`
 	Genres          []string `json:"genres"` // the album's
-	Tags            []string `json:"tags"`   // the album's
 	File            FileDoc  `json:"file"`
 	ReplayGain      SongGain `json:"replayGain"`
 }
@@ -224,7 +222,7 @@ func Analyze(in UnitInput) (AlbumModel, []SongModel, []string) {
 	}
 	// GENRE and RELEASETYPE are multi-value; a value joined into one text ("album;demo") is split on ";" (BP-TAG-06,
 	// BP-TAG-08). The sidecar's tags and releaseType win over them (below, REQ-TAG-06).
-	a.Doc.Tags = unionTags(songs, func(s SongModel) []string { return splitJoined(s.Tags("genre")) })
+	a.Doc.Genres = unionTags(songs, func(s SongModel) []string { return splitJoined(s.Tags("genre")) })
 	a.Doc.ReleaseTypes = unionTags(songs, func(s SongModel) []string { return splitJoined(s.Tags("releasetype")) })
 	a.Doc.IsCompilation = isTrue(pick("compilation"))
 	if v := pick("label"); v != "" {
@@ -289,7 +287,7 @@ func Analyze(in UnitInput) (AlbumModel, []SongModel, []string) {
 			}
 		}
 		if len(info.Tags) > 0 {
-			a.Doc.Tags = info.Tags
+			a.Doc.Genres = info.Tags
 		}
 		if info.Media != "" {
 			a.Doc.Media = &info.Media
@@ -332,14 +330,13 @@ func Analyze(in UnitInput) (AlbumModel, []SongModel, []string) {
 	}
 	a.ArtistKey = strings.Join(keys, "\x1f")
 	a.ReleaseSort = releaseSort(a.Doc.ReleaseDate, a.Doc.OriginalReleaseDate, a.Year)
-	tags := []string{}
-	for _, g := range a.Doc.Tags {
-		if g = GenreName(g); g != "" && !containsFold(tags, g) {
-			tags = append(tags, g)
+	genres := []string{}
+	for _, g := range a.Doc.Genres {
+		if g = GenreName(g); g != "" && !containsFold(genres, g) {
+			genres = append(genres, g)
 		}
 	}
-	a.Doc.Tags = tags
-	a.Doc.Genres = slices.Clone(tags) // genres are the tags
+	a.Doc.Genres = genres
 	// Release types in lower case, trimmed, each once, so every client groups discographies the same way
 	// ("Album" and "album" are one type).
 	seen := map[string]bool{}
@@ -357,8 +354,7 @@ func Analyze(in UnitInput) (AlbumModel, []SongModel, []string) {
 	comp := a.compilation()
 	a.Doc.IsCompilation = comp // served isCompilation is the same test (Various Artists as album artist counts)
 	for i := range songs {
-		songs[i].Doc.Genres = slices.Clone(a.Doc.Genres) // a song's genres and tags are its album's
-		songs[i].Doc.Tags = slices.Clone(a.Doc.Tags)
+		songs[i].Doc.Genres = slices.Clone(a.Doc.Genres) // a song's genres are its album's
 		songs[i].Doc.AlbumArtistName = a.Doc.ArtistName
 		if !comp {
 			songs[i].Doc.ArtistName = a.Doc.ArtistName

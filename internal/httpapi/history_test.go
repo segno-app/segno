@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// BP-CONN-28: Albums in live REST answers carry progress and the caller's point; an album list's ETag leaves the
-// point out, so a moved point keeps cached pages valid, while a progress change does not.
+// Albums in live REST answers carry progress and the caller's resume point, with plain strong ETags.
 func TestAPIAlbumProgressAndListETag(t *testing.T) {
 	e := newAPI(t)
 	album := e.albumID("First")
@@ -33,10 +32,14 @@ func TestAPIAlbumProgressAndListETag(t *testing.T) {
 		e.st.W.Exec("UPDATE resume_points SET position_ms = 1000")
 		var a, b struct{ Items []item }
 		w1 := e.do("GET", path, "", 200, &a)
+		if etag := w1.Header().Get("ETag"); etag == "" || strings.HasPrefix(etag, `W/`) {
+			t.Errorf("%s: want strong ETag, got %q", path, etag)
+		}
+		e.do("GET", path, "", 304, nil, "If-None-Match", w1.Header().Get("ETag"))
 		e.st.W.Exec("UPDATE resume_points SET position_ms = 2000")
 		w2 := e.do("GET", path, "", 200, &b)
-		if w1.Header().Get("ETag") != w2.Header().Get("ETag") || !strings.HasPrefix(w1.Header().Get("ETag"), `W/"`) {
-			t.Errorf("%s: the ETag moved with the point, or is not weak: %s", path, w1.Header().Get("ETag"))
+		if w1.Header().Get("ETag") == w2.Header().Get("ETag") {
+			t.Errorf("%s: strong ETag did not change when resume point moved: %s", path, w1.Header().Get("ETag"))
 		}
 		var got int64
 		for _, it := range b.Items {
@@ -47,9 +50,8 @@ func TestAPIAlbumProgressAndListETag(t *testing.T) {
 		if got != 2000 {
 			t.Errorf("%s: the body has the old point (%d)", path, got)
 		}
-		e.do("GET", path, "", 304, nil, "If-None-Match", w1.Header().Get("ETag"))
 	}
-	// Progress is in the ETag: the point goes (finished after a listen), the page changes.
+	// Progress change also updates the ETag.
 	w1 := e.do("GET", "/api/v1/albums?sort=recent", "", 200, nil)
 	e.st.W.Exec("DELETE FROM resume_points")
 	e.st.W.Exec("UPDATE user_albums SET last_listened_at = 2000 WHERE user_id = 'u_1' AND album_id = ?", album)

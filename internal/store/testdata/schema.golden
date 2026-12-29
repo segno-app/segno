@@ -38,7 +38,6 @@ index sqlite_autoindex_covers_1 ON covers:
 index sqlite_autoindex_devices_1 ON devices: 
 index sqlite_autoindex_devices_2 ON devices: 
 index sqlite_autoindex_expected_changes_1 ON expected_changes: 
-index sqlite_autoindex_idempotency_1 ON idempotency: 
 index sqlite_autoindex_libraries_1 ON libraries: 
 index sqlite_autoindex_live_state_1 ON live_state: 
 index sqlite_autoindex_meta_1 ON meta: 
@@ -69,7 +68,6 @@ table autodj_served ON autodj_served: CREATE TABLE autodj_served(user_id TEXT NO
 table covers ON covers: CREATE TABLE covers(id TEXT PRIMARY KEY,ext TEXT NOT NULL,mime TEXT NOT NULL,width INTEGER NOT NULL,height INTEGER NOT NULL,created_at INTEGER NOT NULL,accent TEXT,accent_for TEXT,score REAL,eff REAL,jpeg_q INTEGER,halftone REAL,score_for TEXT,window_colors TEXT,window_colors_for TEXT)STRICT
 table devices ON devices: CREATE TABLE devices(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),name TEXT NOT NULL,platform TEXT NOT NULL DEFAULT '',app TEXT NOT NULL DEFAULT '',app_version TEXT NOT NULL DEFAULT '',token_hash BLOB UNIQUE,created_at INTEGER NOT NULL,last_seen_at INTEGER NOT NULL,label TEXT NOT NULL DEFAULT '',name_reported INTEGER NOT NULL DEFAULT 0,install_id TEXT NOT NULL DEFAULT '',model TEXT NOT NULL DEFAULT '',other_install_id TEXT NOT NULL DEFAULT '',other_install_at INTEGER,kind_reported TEXT NOT NULL DEFAULT '',can_play INTEGER NOT NULL DEFAULT 0,app_name TEXT NOT NULL DEFAULT '',signed_out_at INTEGER)STRICT
 table expected_changes ON expected_changes: CREATE TABLE expected_changes(library_id TEXT NOT NULL,dir TEXT NOT NULL,at INTEGER NOT NULL,PRIMARY KEY(library_id,dir))STRICT
-table idempotency ON idempotency: CREATE TABLE idempotency(user_id TEXT NOT NULL,key TEXT NOT NULL,body_hash TEXT NOT NULL,status INTEGER NOT NULL,response BLOB NOT NULL,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,key))STRICT
 table imports ON imports: CREATE TABLE imports(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,source TEXT NOT NULL,target TEXT NOT NULL DEFAULT '',album_id TEXT NOT NULL DEFAULT '',kind TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',trash TEXT NOT NULL DEFAULT '')STRICT
 table libraries ON libraries: CREATE TABLE libraries(id TEXT PRIMARY KEY,last_scan_at INTEGER,halted TEXT)STRICT
 table live_state ON live_state: CREATE TABLE live_state(user_id TEXT PRIMARY KEY,queue_id TEXT,set_at INTEGER NOT NULL,last_player TEXT,paused_at INTEGER,player_state TEXT CHECK(player_state IN('playing','paused','dropped')),player_since INTEGER,live_revision INTEGER NOT NULL DEFAULT 1)STRICT
@@ -192,12 +190,6 @@ column devices.18 signed_out_at INTEGER notnull=0 default=NULL pk=0 hidden=0
 column expected_changes.0 library_id TEXT notnull=1 default=NULL pk=1 hidden=0
 column expected_changes.1 dir TEXT notnull=1 default=NULL pk=2 hidden=0
 column expected_changes.2 at INTEGER notnull=1 default=NULL pk=0 hidden=0
-column idempotency.0 user_id TEXT notnull=1 default=NULL pk=1 hidden=0
-column idempotency.1 key TEXT notnull=1 default=NULL pk=2 hidden=0
-column idempotency.2 body_hash TEXT notnull=1 default=NULL pk=0 hidden=0
-column idempotency.3 status INTEGER notnull=1 default=NULL pk=0 hidden=0
-column idempotency.4 response BLOB notnull=1 default=NULL pk=0 hidden=0
-column idempotency.5 created_at INTEGER notnull=1 default=NULL pk=0 hidden=0
 column imports.0 id INTEGER notnull=0 default=NULL pk=1 hidden=0
 column imports.1 at INTEGER notnull=1 default=NULL pk=0 hidden=0
 column imports.2 source TEXT notnull=1 default=NULL pk=0 hidden=0

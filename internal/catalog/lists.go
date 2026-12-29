@@ -42,7 +42,7 @@ var listIndex = map[string]string{"albums a": "albums_list", "artists a": "artis
 
 // coveredByListIndex reports whether every filter of p is a column of the list index (no doc, no other tables).
 func coveredByListIndex(typ string, p url.Values) bool {
-	for _, k := range []string{"genre", "tag", "artistId", "albumId"} {
+	for _, k := range []string{"genre", "artistId", "albumId"} {
 		if p.Get(k) != "" {
 			return false
 		}
@@ -138,10 +138,6 @@ func where(typ string, p url.Values) (string, []any, error) {
 		}
 		add("EXISTS (SELECT 1 FROM json_each("+src+") WHERE lower(value) = lower(?))", g)
 	}
-	// tag=: the album's genre tags, the same list as genre=. Artists have no tags.
-	if t := p.Get("tag"); t != "" && typ != "artist" {
-		add("EXISTS (SELECT 1 FROM json_each(a.doc, '$.tags') WHERE lower(value) = lower(?))", t)
-	}
 	if typ != "artist" {
 		for _, f := range []struct{ name, op string }{{"year", "="}, {"fromYear", ">="}, {"toYear", "<="}} {
 			n, ok, err := intParam(f.name)
@@ -203,9 +199,6 @@ func where(typ string, p url.Values) (string, []any, error) {
 			return "", nil, &ErrBadParam{"minRating", "1 to 5"}
 		}
 		add("u.rating >= ?", n)
-	}
-	if p.Get("starred") == "true" {
-		add("u.starred_at IS NOT NULL")
 	}
 	if t, ok, err := timeParam("addedSince"); err != nil {
 		return "", nil, err

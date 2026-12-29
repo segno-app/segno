@@ -116,10 +116,8 @@ type Cover struct {
 // CoverETag is the ETag of a cover's original bytes (contract §6.5).
 func CoverETag(id string) string { return `"` + id + `-original"` }
 
-// Userdata is the userdata record of the feed (contract §4.5).
+// Userdata is the base userdata record of the feed (contract §4.5).
 type Userdata struct {
-	Rating       int     `json:"rating"`
-	StarredAt    *string `json:"starredAt"`
 	PlayCount    int     `json:"playCount"`
 	LastPlayedAt *string `json:"lastPlayedAt"`
 }
@@ -150,7 +148,6 @@ type Album struct {
 	CreatedAt      string             `json:"createdAt"`
 	UpdatedAt      string             `json:"updatedAt"`
 	UserRating     int                `json:"userRating"`
-	StarredAt      *string            `json:"starredAt"`
 	PlayCount      int                `json:"playCount"`
 	LastPlayedAt   *string            `json:"lastPlayedAt"`
 	LastListenedAt *string            `json:"lastListenedAt"` // the last album listen (BP-CONN-22), null before one
@@ -188,8 +185,6 @@ type Song struct {
 	Waveform     *WaveformRef `json:"waveform"`
 	CreatedAt    string       `json:"createdAt"`
 	UpdatedAt    string       `json:"updatedAt"`
-	UserRating   int          `json:"userRating"`
-	StarredAt    *string      `json:"starredAt"`
 	PlayCount    int          `json:"playCount"`
 	LastPlayedAt *string      `json:"lastPlayedAt"`
 	ud           Userdata
@@ -213,8 +208,6 @@ type Artist struct {
 	Accent       json.RawMessage `json:"accent"`
 	WindowColors json.RawMessage `json:"windowColors"`
 	Cover        *Cover          `json:"cover"`
-	UserRating   int             `json:"userRating"`
-	StarredAt    *string         `json:"starredAt"`
 	PlayCount    int             `json:"playCount"`
 	LastPlayedAt *string         `json:"lastPlayedAt"`
 	// MeanRating and RatedCount: the mean of its own albums' ratings above 0 and how many those are (BP-RATE-01).
@@ -226,8 +219,9 @@ type Artist struct {
 	ud            ArtistUserdata
 }
 
-// AlbumUserdata is an album's user data in the feed: Userdata and its listens (BP-CONN-22, additive).
+// AlbumUserdata is an album's user data in the feed: rating, plays and listens (BP-CONN-22, additive).
 type AlbumUserdata struct {
+	Rating int `json:"rating"`
 	Userdata
 	LastListenedAt *string `json:"lastListenedAt"`
 	LastStartedAt  *string `json:"lastStartedAt"` // BP-CONN-28
@@ -333,7 +327,7 @@ func idsJSON(ids []string) string {
 // albumSelect is the album columns with user's user data (REQ-LIB-01).
 func albumSelect(user string) string {
 	return "SELECT a.id, a.name, a.sort_name, a.letter, a.sort_key, a.library_id, a.doc, a.year, a.song_count, a.duration_ms, a.discs, " +
-		"a.size_bytes, a.created_at, a.updated_at, coalesce(ua.rating, 0), ua.starred_at, coalesce(ua.play_count, 0), ua.last_played_at, " +
+		"a.size_bytes, a.created_at, a.updated_at, coalesce(ua.rating, 0), coalesce(ua.play_count, 0), ua.last_played_at, " +
 		"ua.last_listened_at, ua.last_started_at, c.id, c.width, c.height, a.rg, c.accent, c.window_colors, " +
 		"(SELECT count(*) FROM songs w WHERE w.album_id = a.id AND w.removed_at IS NULL AND w.wf IS NOT NULL " +
 		"AND w.wf_for = w.content_hash || '/" + strconv.Itoa(library.WaveformVersion) + "'), " +
@@ -361,14 +355,14 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 	for rows.Next() {
 		a := &Album{}
 		var doc, discs string
-		var year, starred, played, listened, started sql.NullInt64
+		var year, played, listened, started sql.NullInt64
 		var created, updated int64
 		var cw, ch sql.NullInt64
 		var rg, accent, window sql.NullString
 		var key []byte
 		var day sql.NullInt64
 		if err := rows.Scan(&a.ID, &a.Name, &a.SortName, &a.Letter, &key, &a.LibraryID, &doc, &year, &a.SongCount, &a.DurationMs, &discs,
-			&a.SizeBytes, &created, &updated, &a.UserRating, &starred, &a.PlayCount, &played, &listened, &started, &a.coverID, &cw, &ch, &rg,
+			&a.SizeBytes, &created, &updated, &a.UserRating, &a.PlayCount, &played, &listened, &started, &a.coverID, &cw, &ch, &rg,
 			&accent, &window, &a.WaveformsReady, &day); err != nil {
 			rows.Close()
 			return nil, err
@@ -376,7 +370,7 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 		a.SortKey = SortKeyOf(a.Letter, key)
 		a.ReleaseKey = ReleaseKeyOf(day, created, key)
 		json.Unmarshal([]byte(doc), &a.AlbumDoc)
-		a.Genres, a.Tags = nonNil(a.Genres), nonNil(a.Tags)
+		a.Genres = nonNil(a.Genres)
 		if rg.Valid {
 			// Computed gain wins over tags (REQ-RG-02).
 			json.Unmarshal([]byte(rg.String), &a.AlbumDoc.ReplayGain)
@@ -384,7 +378,7 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 		json.Unmarshal([]byte(discs), &a.Discs)
 		a.Year = optInt(year)
 		a.CreatedAt, a.UpdatedAt = FormatTime(created), FormatTime(updated)
-		a.StarredAt, a.LastPlayedAt, a.LastListenedAt = optTime(starred), optTime(played), optTime(listened)
+		a.LastPlayedAt, a.LastListenedAt = optTime(played), optTime(listened)
 		a.LastStartedAt, a.startedAt, a.listenedAt = optTime(started), started.Int64, listened.Int64
 		if a.coverID.Valid {
 			a.Cover = c.cover(a.coverID.String, cw.Int64, ch.Int64)
@@ -396,7 +390,7 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 			a.WindowColors = json.RawMessage(window.String)
 		}
 		a.Artists = []Ref{}
-		a.ud = AlbumUserdata{Userdata{a.UserRating, a.StarredAt, a.PlayCount, a.LastPlayedAt}, a.LastListenedAt, a.LastStartedAt}
+		a.ud = AlbumUserdata{a.UserRating, Userdata{a.PlayCount, a.LastPlayedAt}, a.LastListenedAt, a.LastStartedAt}
 		byID[a.ID] = a
 	}
 	rows.Close()
@@ -444,7 +438,7 @@ func (c *Catalog) albumsWith(ctx context.Context, db q, user string, ids []strin
 // songSelect is the song columns with user's user data (REQ-LIB-01).
 func songSelect(user string) string {
 	return "SELECT s.id, s.title, s.album_id, a.name, s.doc, s.track, s.disc, s.duration_ms, s.year, s.created_at, " +
-		"s.updated_at, coalesce(us.rating, 0), us.starred_at, coalesce(us.play_count, 0), us.last_played_at, s.path, s.library_id, s.mtime, " +
+		"s.updated_at, coalesce(us.play_count, 0), us.last_played_at, s.path, s.library_id, s.mtime, " +
 		"c.id, c.width, c.height, s.rg, s.rg_for, s.wf IS NOT NULL AND s.wf_for = s.content_hash || '/" +
 		strconv.Itoa(library.WaveformVersion) + "' FROM songs s JOIN albums a ON a.id = s.album_id LEFT JOIN covers c ON c.id = " +
 		library.AlbumCover + UDJoin("songs", "us", "s", user)
@@ -468,7 +462,7 @@ func (c *Catalog) songsWhere(ctx context.Context, db q, user, cond string, ids [
 	for rows.Next() {
 		s := &Song{}
 		var doc string
-		var track, year, starred, played sql.NullInt64
+		var track, year, played sql.NullInt64
 		var disc int
 		var created, updated int64
 		var cid sql.NullString
@@ -476,13 +470,13 @@ func (c *Catalog) songsWhere(ctx context.Context, db q, user, cond string, ids [
 		var rg, rgFor sql.NullString
 		var hasWF bool
 		if err := rows.Scan(&s.ID, &s.Title, &s.AlbumID, &s.AlbumName, &doc, &track, &disc, &s.DurationMs, &year, &created,
-			&updated, &s.UserRating, &starred, &s.PlayCount, &played, &s.Path, &s.LibraryID, &s.MTime, &cid, &cw, &ch,
+			&updated, &s.PlayCount, &played, &s.Path, &s.LibraryID, &s.MTime, &cid, &cw, &ch,
 			&rg, &rgFor, &hasWF); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		json.Unmarshal([]byte(doc), &s.SongDoc)
-		s.Genres, s.Tags = nonNil(s.Genres), nonNil(s.Tags)
+		s.Genres = nonNil(s.Genres)
 		if rg.Valid && strings.HasPrefix(rgFor.String, s.File.ContentHash+"/") {
 			// Computed for these exact bytes: wins over tags (REQ-RG-02).
 			json.Unmarshal([]byte(rg.String), &s.SongDoc.ReplayGain)
@@ -492,12 +486,12 @@ func (c *Catalog) songsWhere(ctx context.Context, db q, user, cond string, ids [
 		}
 		s.Track, s.Year, s.Disc = optInt(track), optInt(year), &disc
 		s.CreatedAt, s.UpdatedAt = FormatTime(created), FormatTime(updated)
-		s.StarredAt, s.LastPlayedAt = optTime(starred), optTime(played)
+		s.LastPlayedAt = optTime(played)
 		if cid.Valid {
 			s.Cover = c.cover(cid.String, cw.Int64, ch.Int64)
 		}
 		s.Artists, s.AlbumArtists = []Ref{}, []Ref{}
-		s.ud = Userdata{s.UserRating, s.StarredAt, s.PlayCount, s.LastPlayedAt}
+		s.ud = Userdata{s.PlayCount, s.LastPlayedAt}
 		byID[s.ID] = s
 	}
 	rows.Close()
@@ -541,7 +535,7 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 		return nil, nil
 	}
 	rows, err := db.QueryContext(ctx, "SELECT ar.id, ar.name, ar.sort_name, ar.letter, ar.sort_key, ar.genres, ar.album_count, ar.song_count, "+
-		"coalesce(ur.rating, 0), ur.starred_at, coalesce(ur.play_count, 0), ur.last_played_at, ur.last_started_at, ar.updated_at, "+
+		"coalesce(ur.play_count, 0), ur.last_played_at, ur.last_started_at, ar.updated_at, "+
 		"c.id, c.width, c.height, c.accent, c.window_colors, "+
 		"(SELECT count(*) FROM albums al WHERE al.removed_at IS NULL AND al.id IN (SELECT aa.album_id FROM album_artists aa "+
 		"WHERE aa.artist_id = ar.id AND aa.role = 1)), "+OwnRatingSQL(user)+" FROM artists ar "+
@@ -555,13 +549,13 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 	for rows.Next() {
 		a := &Artist{}
 		var genres string
-		var starred, played, started sql.NullInt64
+		var played, started sql.NullInt64
 		var updated int64
 		var cid, accent, window sql.NullString
 		var cw, ch sql.NullInt64
 		var key []byte
 		var ratedSum int
-		if err := rows.Scan(&a.ID, &a.Name, &a.SortName, &a.Letter, &key, &genres, &a.AlbumCount, &a.SongCount, &a.UserRating, &starred,
+		if err := rows.Scan(&a.ID, &a.Name, &a.SortName, &a.Letter, &key, &genres, &a.AlbumCount, &a.SongCount,
 			&a.PlayCount, &played, &started, &updated, &cid, &cw, &ch, &accent, &window, &a.ReleaseCount, &ratedSum, &a.RatedCount); err != nil {
 			return nil, err
 		}
@@ -580,10 +574,9 @@ func (c *Catalog) artists(ctx context.Context, db q, user string, ids []string) 
 		if a.Genres == nil {
 			a.Genres = []string{}
 		}
-		a.StarredAt, a.LastPlayedAt, a.UpdatedAt = optTime(starred), optTime(played), FormatTime(updated)
+		a.LastPlayedAt, a.UpdatedAt = optTime(played), FormatTime(updated)
 		a.LastStartedAt = optTime(started)
-		a.ud = ArtistUserdata{Userdata{a.UserRating, a.StarredAt, a.PlayCount, a.LastPlayedAt}, a.MeanRating, a.RatedCount,
-			a.LastStartedAt}
+		a.ud = ArtistUserdata{Userdata{a.PlayCount, a.LastPlayedAt}, a.MeanRating, a.RatedCount, a.LastStartedAt}
 		byID[a.ID] = a
 	}
 	out := make([]*Artist, 0, len(ids))

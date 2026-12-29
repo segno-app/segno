@@ -138,15 +138,6 @@ func (e *env) cmd(device string, in CommandInput) *CommandResponse {
 	return r
 }
 
-func (e *env) edit(device string, in EditInput) *CommandResponse {
-	e.t.Helper()
-	r, err := e.s.Edit(e.ctx, "u_1", device, in)
-	if err != nil {
-		e.t.Fatalf("edit %s by %s: %v", in.Op, device, err)
-	}
-	return r
-}
-
 func (e *env) patch(device string, in PlaybackPatch) *PlaybackAck {
 	e.t.Helper()
 	ack, err := e.s.PatchPlayback(e.ctx, "u_1", device, in)
@@ -197,8 +188,8 @@ func (e *env) station() (*Queue, []string) {
 	e.p.setOnline("phone")
 	res := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true})
 	var albums []string
-	for _, a := range *res.Live.Queue.AlbumIDs {
-		albums = append(albums, *a)
+	for _, en := range *res.Live.Queue.Entries {
+		albums = append(albums, *en.AlbumID)
 	}
 	return res.Live.Queue, albums
 }

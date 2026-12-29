@@ -109,12 +109,12 @@ function playOver(a, className) {
     entries. What leads to the page that is open is left out. */
 export function musicMenu({ what, songIds, artistId, album, song, first, more = [] }) {
   const { connect } = app
-  const add = async (op, said) => (await connect.edit(op, songIds ? { songIds: await songIds() } : { artistId })) && say(said)
+  const add = async (at, said) => (await connect.edit('edit_insert', { at, ...(songIds ? { songIds: await songIds() } : { artistId }) })) && say(said)
   return [
     ...(first || [{ label: 'Play', icon: 'play', act: () => connect.load(what) }]),
     ...more,
-    { label: 'Play Next', act: () => add('playNext', 'Plays next.') },
-    { label: 'Add to Queue', act: () => add('append', 'Added to the queue.') },
+    { label: 'Play Next', act: () => add('next', 'Plays next.') },
+    { label: 'Add to Queue', act: () => add('end', 'Added to the queue.') },
     album && !song && 'line',
     album && !song && ratingItem(album),
     'line',
@@ -166,8 +166,7 @@ function deletePlaylist(p) {
     e.preventDefault()
     box.close()
     try {
-      const { playlist } = await app.api.get('/playlists/' + p.id)
-      await app.api.delete('/playlists/' + p.id, { 'If-Match': `"${playlist.version}"` })
+      await app.api.delete('/playlists/' + p.id)
     } catch (err) {
       if (err.status !== 404) return say('The playlist wasn’t deleted.')
     }

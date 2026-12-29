@@ -56,8 +56,8 @@ func TestDJQueueContinuesAtItsPlace(t *testing.T) {
 	}
 	e.advance(time.Minute)
 	back := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-	if back.ID != liked || back.CurrentIndex != 0 || back.PositionMs < 60000 {
-		t.Fatalf("liked continued at %s %d/%d", back.ID, back.CurrentIndex, back.PositionMs)
+	if back.ID != liked || back.CurrentIndex() != 0 || back.Playback.PositionMs < 60000 {
+		t.Fatalf("liked continued at %s %d/%d", back.ID, back.CurrentIndex(), back.Playback.PositionMs)
 	}
 	list, err := e.s.List(e.ctx, "u_1", "", false, false)
 	if err != nil {
@@ -82,14 +82,14 @@ func TestDJQueueLongBreakRestartsSong(t *testing.T) {
 		e.park("phone")
 		e.advance(away)
 		back := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-		if back.ID != r.ID || back.CurrentIndex != 0 {
+		if back.ID != r.ID || back.CurrentIndex() != 0 {
 			t.Fatalf("%v: %+v", away, back)
 		}
-		if away < DJRestartAfter && back.PositionMs < 60000 {
-			t.Fatalf("%v away: position %d, want >=60000", away, back.PositionMs)
+		if away < DJRestartAfter && back.Playback.PositionMs < 60000 {
+			t.Fatalf("%v away: position %d, want >=60000", away, back.Playback.PositionMs)
 		}
-		if away > DJRestartAfter && back.PositionMs != 0 {
-			t.Fatalf("%v away: position %d, want 0", away, back.PositionMs)
+		if away > DJRestartAfter && back.Playback.PositionMs != 0 {
+			t.Fatalf("%v away: position %d, want 0", away, back.Playback.PositionMs)
 		}
 	}
 }
@@ -108,7 +108,7 @@ func TestDJQueueDislikeWhileParked(t *testing.T) {
 		t.Fatalf("parked queue after the dislike: %v at %d/%d", got, q.idx, q.pos)
 	}
 	back := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-	if back.ID != r.ID || back.PositionMs != 0 || *(*back.AlbumIDs)[0] == albums[0] {
+	if back.ID != r.ID || back.Playback.PositionMs != 0 || *(*back.Entries)[0].AlbumID == albums[0] {
 		t.Fatalf("liked again: %+v", back)
 	}
 }
@@ -144,11 +144,11 @@ func TestDJQueueDropsStaleAlbums(t *testing.T) {
 			e.s.St.W.Exec("UPDATE songs SET removed_at = 1 WHERE album_id = ?", next)
 		}
 		back := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-		if back.ID != r.ID || back.CurrentIndex != 0 || back.PositionMs < 30000 {
+		if back.ID != r.ID || back.CurrentIndex() != 0 || back.Playback.PositionMs < 30000 {
 			t.Fatalf("%s: the current album moved: %+v", how, back)
 		}
-		for _, a := range *back.AlbumIDs {
-			if a != nil && *a == next || a == nil {
+		for _, en := range *back.Entries {
+			if en.AlbumID == nil || *en.AlbumID == next {
 				t.Fatalf("%s: album %s still in the queue", how, next)
 			}
 		}
@@ -168,7 +168,7 @@ func TestDJQueueEmptiedStartsFresh(t *testing.T) {
 		t.Fatalf("parked queue keeps %d items", len(q.items))
 	}
 	back := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-	if back.ID != r.ID || back.ItemCount == 0 || back.CurrentIndex != 0 || back.PositionMs != 0 {
+	if back.ID != r.ID || back.ItemCount == 0 || back.CurrentIndex() != 0 || back.Playback.PositionMs != 0 {
 		t.Fatalf("fresh start: %+v", back)
 	}
 }
@@ -180,7 +180,7 @@ func TestDJQueuePickSkipsParkedAlbums(t *testing.T) {
 		e.park("phone")
 		e.advance(25 * time.Hour)
 		calm := e.cmd("phone", CommandInput{Action: "load", StationID: "calm", TargetHere: true}).Live.Queue
-		if first := *(*calm.AlbumIDs)[0]; contains(albums, first) {
+		if first := *(*calm.Entries)[0].AlbumID; contains(albums, first) {
 			t.Fatalf("run %d: calm starts with %s, parked in Liked (%v)", i, first, albums)
 		}
 	}
@@ -216,7 +216,7 @@ func TestDJQueueEndOfQueueContinues(t *testing.T) {
 	e.p.take()
 	e.patch("phone", PlaybackPatch{QueueID: albumQ, PositionMs: 200000, Finished: true})
 	live := e.live()
-	if live.Queue == nil || live.Queue.ID != r.ID || live.ActivePlayer == nil || live.ActivePlayer.DeviceID != "phone" || live.Queue.PositionMs < 60000 {
+	if live.Queue == nil || live.Queue.ID != r.ID || live.ActivePlayer == nil || live.ActivePlayer.DeviceID != "phone" || live.Queue.Playback.PositionMs < 60000 {
 		t.Fatalf("EOQ switch did not resume liked on phone: %+v %+v", live.Queue, live.ActivePlayer)
 	}
 }

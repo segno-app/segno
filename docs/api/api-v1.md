@@ -60,9 +60,7 @@ web remote and the web player (§7.9.14); per-device transcode policy on the ser
 | `Authorization: Bearer <token>` | §2.1. |
 | `Accept-Encoding: gzip` | JSON compression (§2.9). |
 | `If-None-Match` | Conditional GET (§2.7). |
-| `If-Match: "<version>"` | Optimistic concurrency on queues and playlists (§7.4). |
 | `If-Range`, `Range` | Media (§6). |
-| `Idempotency-Key: <uuid>` | Safe retry of `POST` creates and of a playlist append (§2.8). |
 | `Segno-Device: installId=…; name=…; platform=…; model=…; app=…; appName=…; appVersion=…; kind=…; player=…` | The calling device, on every authenticated request and on sign-in (§7.9.17). Every device fact comes only from this header. |
 
 | Response header | Use |
@@ -99,8 +97,8 @@ All errors are `application/problem+json` (RFC 9457) with a stable `code`:
 | `insecure_transport` | 403 | Reserved; never sent by this server (HTTP login is always allowed, §14). |
 | `not_found` | 404 | Unknown id or path. Also a live command, edit or transfer while the user has no queue yet (§7.9.5). |
 | `nothing_to_play` | 404 | Auto-DJ station with no album to play even after its fallbacks, i.e. every album is in `exclude` (§10.1). |
-| `version_conflict` | 409 | `If-Match` mismatch. `current`: the full current resource; `currentKind` names its type: `"queue"` or `"playlist"`. Clients MUST treat `412` the same. |
-| `index_mismatch` | 409 | `409`: a playback write or live command names a song that is not at its index (§7.6, §7.9.5, §7.9.6), with `current`. |
+| `version_conflict` | 409 | `baseItemsVersion` mismatch on a live queue edit (§7.9.5). `current`: the current Queue. |
+| `index_mismatch` | 409 | A `jump` or live queue edit references an unknown entry or mismatched song (§7.9.5), with `current`. |
 | `not_active` | 409 | The caller is not the current active player of the live queue (§7.6). |
 | `no_player` | 409 | A play, load or switch from a device that cannot play, while no playable online device is available (§7.9.7). `devices`. |
 | `device_offline` | 409 | `transfer` command to a device without an active presence connection (§7.9.7). `devices`. |
@@ -109,7 +107,6 @@ All errors are `application/problem+json` (RFC 9457) with a stable `code`:
 | `payload_too_large` | 413 | Over a limit in `/server` `limits`, or over the 2 MiB request body. `limit`. |
 | `range_not_satisfiable` | 416 | Media Range outside the resource. |
 | `unknown_items` | 422 | Ids that do not exist. `ids: [...]`. |
-| `precondition_required` | 428 | A write that needs `If-Match` came without it. |
 | `rate_limited` | 429 | `Retry-After`. Too many failed sign-ins from this address (§3.1). |
 | `unavailable` | 503 | A transcode that is still being produced (§6.3), or a song file that changed on disk and is being scanned again (§6.1). `Retry-After`. |
 | `internal` | 500 | An error in the server; its log has the details. |
@@ -161,24 +158,14 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
 ### 2.7 ETags and conditional requests
 
 - Every `200` GET except `no-store` answers (`/health`, `/autodj/stations`) carries a strong `ETag` that changes
-  whenever the representation changes (for JSON: a hash of the body). A `fields=` variant has its own ETag.
+  whenever the representation changes (for JSON: a hash of the body). A `fields=` or `include=` variant has its own ETag.
 - `If-None-Match` match → `304`, no body, same `ETag`.
 - Queues and playlists use `"<version>"` as ETag (§7.4). `GET /playlists/{id}` is never answered `304`: its picture
   (Segno's, §4.5) and its songs change without a version step. Media ETags are content hashes (§6).
-- The ETag of an album list (`GET /albums`, every sort) is a **weak** ETag (`W/"…"`), the hash of the page **without the
-  albums' `resume` members**, so a point that moves with every track leaves cached pages valid; a `304` page may carry an
-  older `resume`. Everything else on the page, `progress` included, is in the ETag. A client that shows points from a list
-  keeps them current from `resume.updated` (the full point) or the feed's resume items (§5.1), and after `resync` or a cold
-  start reloads them (the feed) or asks without `If-None-Match`. `If-None-Match` compares weakly (a `W/`
-  prefix on either side is ignored).
 
 ### 2.8 Idempotency
 
-- `GET`, `PUT`, `DELETE` are idempotent. A replayed `PUT` with an already-consumed `If-Match` returns `version_conflict`
-  whose `current` is the caller's own result; the client recognises it by `updatedBy.deviceId` and `version` and treats it
-  as success.
-- `POST` creates and `POST /playlists/{id}/songs` accept `Idempotency-Key`; the server keeps `(userId, key) → response`
-  for 24 hours and replays it. Same key with a different body → `invalid_request`.
+- `GET`, `PUT`, `DELETE` are idempotent. Playlist writes are last-write-wins (§5.3).
 - `POST /plays` is idempotent per `(userId, playInstanceId)` (§9).
 
 ### 2.9 Transport and efficiency
@@ -188,10 +175,9 @@ partial update `PATCH` (JSON merge patch semantics unless stated); create `POST`
 - JSON responses over 1 KB are compressed with `gzip` when `Accept-Encoding` allows it; clients MUST accept
   `gzip` (and SHOULD keep accepting `br`). Audio, images and waveform blobs are never compressed.
 - `fields=a,b,c` on library GETs (objects, lists, search) selects top-level members; `id` is always present; unknown
-  names are ignored. The change feed always sends whole objects. One exception: on the queue reads, `fields=` adds instead
-  of selecting: `fields=items` adds `items` to the summaries of `GET /queues`, `fields=runs` adds `runs` to
-  `GET /queues` and `GET /queues/{id}` (§7.1, §7.2).
-- `include=` embeds related objects (`include=songs` on an album) to save round trips.
+  names are ignored. The change feed always sends whole objects.
+- `include=` embeds related objects or additive fields (`include=songs` on an album/playlist/queue, `include=entries`
+  and `include=runs` on queues, §7.2) to save round trips.
 
 ### 2.10 Time, ids, units
 
@@ -409,8 +395,7 @@ properties (`durationMs`, `sampleCount`, `file.*`) describe the audio stream, no
 | `isCompilation` | bool | True when the album is by Various Artists: `COMPILATION=1` tag, Various Artists as album artist, or a sidecar (`segno.json`) with `releaseType` 7 (compilation) or 3 (soundtrack). Such a described album's `artistName`, `artists` and `credit` are Various Artists, its songs' `albumArtistName` too; songs keep their track `artistName`. Clients show `artistName`; `releaseTypes` says compilation or soundtrack. |
 | `year` | int\|null | |
 | `releaseDate`, `originalReleaseDate` | `{year, month?, day?}`\|null | "Recent Releases" sorts by `releaseDate`. |
-| `genres`, `releaseTypes` | string[] | `genres`: the album's genre tags from its description (segno.json), else from its files' GENRE tags; the same list as `tags`. `releaseTypes` in lower case, each once; from a sidecar one of `album`, `soundtrack`, `ep`, `anthology`, `compilation`, `single`, `live`, `remix`, `bootleg`, `interview`, `demo`, `concert recording`, `dj mix` or `unknown`, from tags any `RELEASETYPE` value (a joined `album;demo` is two values). |
-| `tags` | string[] | The album's genre tags from its description (segno.json), else from its files' GENRE tags, for browsing ("American", "1990s"). |
+| `genres`, `releaseTypes` | string[] | `genres`: the album's genre tags from its description (segno.json), else from its files' GENRE tags. `releaseTypes` in lower case, each once; from a sidecar one of `album`, `soundtrack`, `ep`, `anthology`, `compilation`, `single`, `live`, `remix`, `bootleg`, `interview`, `demo`, `concert recording`, `dj mix` or `unknown`, from tags any `RELEASETYPE` value (a joined `album;demo` is two values). |
 | `recordLabel`, `catalogNumber` | string\|null | From the album description, else the `LABEL` / `CATALOGNUMBER` tags. |
 | `media` | string\|null | The copy's media from the sidecar (`edition.media`), e.g. "CD", "Vinyl", "WEB". |
 | `edition` | `{title, year}`\|null | The edition this copy is, from the sidecar's `edition.title`/`edition.year`; `recordLabel` and `catalogNumber` are already the edition's. |
@@ -427,12 +412,11 @@ properties (`durationMs`, `sampleCount`, `file.*`) describe the audio stream, no
 | `createdAt` | timestamp | When the album first appeared ("Recently Added"); on the first import the oldest file mtime. |
 | `updatedAt` | timestamp | Last content change. |
 | `userRating` | int 0–5 | 0 = unrated. |
-| `starredAt` | timestamp\|null | |
 | `playCount`, `lastPlayedAt` | int, timestamp\|null | §9. On an Album, `playCount` is its **album plays**: passes over its tracks (visible songs) worked out from the dated play history. 1–3 tracks: all played; 4 or more: all but one, and together at least 2/3 of its length; within 14 days, each track counted once per pass (on a one-track album every play). The one track a pass left out still belongs to it when it plays within 24 h before any other track. Counts never go down; plays imported without dates add a starting value. `lastPlayedAt` is the album's last song play. |
 | `lastListenedAt` | timestamp\|null | The time of the album's last album play. |
 | `lastStartedAt` | timestamp\|null | When the album was last **started as an album**: the whole album in the live queue and a song of it heard for 30 s (a song of 30 s or less: once it counts as a play); every further song of the visit that reaches 30 s moves it again, and so does its album play. Live plays only (offline plays, `POST /plays`, do not set it). Per album, like `lastListenedAt`. `sort=recent` is "Recently Played". |
 | `progress` | string\|null | Live REST answers only, not the feed. For the caller: `playing` (the now-playing album, §8), `unfinished` (an open album point, or a start without an album play after it whose point expired after 14 days or went with its songs), `finished` (no point and an album play at or after the last start, which needs a start: an album played only by scattered plays is `null`), `null` (never started). Clients read it instead of inferring it from a missing point. |
-| `resume` | ResumePoint\|null | Live REST answers only. The caller's album point (§8, with `target`), or `null`. Left out of album list ETags (§2.7). |
+| `resume` | ResumePoint\|null | Live REST answers only. The caller's album point (§8, with `target`), or `null`. |
 
 **Song**
 
@@ -447,17 +431,17 @@ properties (`durationMs`, `sampleCount`, `file.*`) describe the audio stream, no
 | `discSubtitle` | string\|null | |
 | `durationMs` | int | Exact, from the stream. |
 | `sampleCount` | int\|null | Exact PCM frames of the original when known (gapless checks). |
-| `year`, `genres`, `tags` | int\|null, string[], string[] | `genres` and `tags` are the album's. |
+| `year`, `genres` | int\|null, string[] | `genres` are the album's. |
 | `file` | `{suffix, contentType, codec, bitRate, bitDepth, sampleRate, channels, sizeBytes, contentHash}` | The original. `contentHash` = SHA-256 of the file bytes (hex), also its download ETag. |
 | `replayGain` | `{trackGainDb, trackPeak, albumGainDb, albumPeak}` | Computed, else embedded tags; members null when unknown; never omitted. |
 | `cover` | Cover\|null | Always the album's cover. |
 | `waveform` | `{etag}`\|null | Null until computed. |
 | `createdAt`, `updatedAt` | timestamp | Content only. |
-| `userRating`, `starredAt`, `playCount`, `lastPlayedAt` | | User data. |
+| `playCount`, `lastPlayedAt` | | User data. |
 
 **Artist**: `id`, `name`, `sortName`, `sortKey`, `letter` (as on Album), `genres`, `albumCount`, `songCount`,
 `releaseCount`, `accent` (§6.7), `windowColors` (§6.9), `cover` (Cover\|null: an admin upload, else the artist provider's image, else null;
-never an album cover; §6.5), `userRating`, `starredAt`, `playCount`, `lastPlayedAt`, `meanRating`, `ratedCount`,
+never an album cover; §6.5), `playCount`, `lastPlayedAt`, `meanRating`, `ratedCount`,
 `lastStartedAt`, `updatedAt`.
 
 - `genres` are the most common genres of the artist's own albums.
@@ -495,12 +479,12 @@ true` marks a playlist picture Segno made (Shelf/Fan, transparent PNG, §7.9.15)
 covers, also when a one-album playlist uses its album's cover. Clients key on this flag, never on the id's form, e.g. to
 draw a generated picture without a tile behind it.
 
-**User data is per user**: `userRating`, `starredAt`, `playCount`, `lastPlayedAt`, `lastListenedAt`,
+**User data is per user**: `userRating` (albums only), `playCount`, `lastPlayedAt`, `lastListenedAt`,
 `lastStartedAt`, `meanRating` and `ratedCount` on every object, list, sort, filter, station and feed are the calling
-user's own; another user's ratings and plays never show. An item the user has no user data for reads as unrated, not
-starred, never played.
+user's own; another user's ratings and plays never show. An item the user has no user data for reads as unrated and
+never played.
 
-**Userdata record** (feed only): `{ rating, starredAt, playCount, lastPlayedAt }`. An album's also has `lastListenedAt` and
+**Userdata record** (feed only): `{ playCount, lastPlayedAt }`. An album's also has `rating`, `lastListenedAt` and
 `lastStartedAt` (an album play bumps the album's user data; a start bumps the album's and
 its own artists' user data). An artist's also has `lastStartedAt`, `meanRating` and `ratedCount`.
 
@@ -520,7 +504,7 @@ not with derived data (gain, renditions, accents, window colours, waveforms), wh
   "changes": [
     { "op": "upsert", "type": "album", "id": "al_1", "data": { "...": "Album" } },
     { "op": "delete", "type": "song", "id": "so_99" },
-    { "op": "upsert", "type": "userdata", "id": "album:al_1", "data": { "rating": 4, "starredAt": null, "playCount": 12, "lastPlayedAt": "…" } }
+    { "op": "upsert", "type": "userdata", "id": "album:al_1", "data": { "rating": 4, "playCount": 12, "lastPlayedAt": "…" } }
   ],
   "cursor": "c_…",
   "hasMore": true
@@ -572,11 +556,10 @@ not with derived data (gain, renditions, accents, window colours, waveforms), wh
 | `order` | `asc` (default; `desc` default for `added`, `released`, `played`, `playCount`, `rating`, `highlights`, `recent`; albums' `recent` is `desc` only) |
 | `progress` | `unfinished` / `finished`: albums' `sort=recent` only |
 | `letter` | `A`–`Z` or `#` (§5.4), with `sort=name` only |
-| `genre`, `tag`, `year`, `fromYear`, `toYear`, `artistId`, `albumId`, `libraryId` | filters; `genre` matches `genres`, `tag` matches `tags` (the same list) (albums) |
+| `genre`, `year`, `fromYear`, `toYear`, `artistId`, `albumId`, `libraryId` | filters; `genre` matches `genres` (albums) |
 | `role` | artists: `albumArtist` (default) / `all` (§4.5) |
 | `rated` | `true` / `false` (unrated) |
 | `minRating` | 1–5 |
-| `starred` | `true` |
 | `addedSince`, `playedSince` | timestamp |
 | `seed` | with `random`: same seed, same order (stable paging) |
 
@@ -626,19 +609,17 @@ Objects:
 
 ### 5.3 Playlists (write)
 
-Whole-list writes, like queues: save queue as playlist, add to playlist, remove, rename, delete.
-Edit rights come from `readOnly`.
+Last-write-wins playlist writes (no `If-Match` or `Idempotency-Key`): save queue as playlist, add to playlist, replace,
+rename, delete. Edit rights come from `readOnly`; `version` still increments on every write for `ETag` and feed sync.
 
-- `POST /api/v1/playlists` `{name, comment?, public?, songIds}` → `201 Playlist` (`version: 1`). `Idempotency-Key`. A
-  playlist holds at most 10 000 songs, more is a `400`.
-- `PUT /api/v1/playlists/{id}` `If-Match: "<version>"`, `{name, comment, public, songIds}` → `200`.
-  `409 version_conflict`, `428`, `422 unknown_items`, `403` when not owned.
-- `POST /api/v1/playlists/{id}/songs` `{ "songIds": [...] }` → `200 Playlist`: append, no `If-Match` (append commutes;
-  "Add to playlist" needs no read first). Order and duplicates are kept. `Idempotency-Key`: without one, a request sent
-  twice adds the songs twice.
-- `PATCH /api/v1/playlists/{id}` `{name?, comment?, public?}` with `If-Match` → `200`: rename without sending the list.
-- Removing songs is a `PUT` of the whole list with `If-Match`; a `409` tells the client to re-read first.
-- `DELETE /api/v1/playlists/{id}` with `If-Match` → `204`.
+- `POST /api/v1/playlists` `{name, comment?, public?, songIds}` → `201 Playlist` (`version: 1`). A playlist holds at
+  most 10 000 songs, more is a `400`.
+- `PUT /api/v1/playlists/{id}` `{name, comment, public, songIds}` → `200`. `422 unknown_items`, `403` when not owned.
+- `POST /api/v1/playlists/{id}/songs` `{ "songIds": [...] }` → `200 Playlist`: append songs; order and duplicates are
+  kept.
+- `PATCH /api/v1/playlists/{id}` `{name?, comment?, public?}` → `200`: rename or update metadata without sending the list.
+- Removing songs is a `PUT` of the whole list.
+- `DELETE /api/v1/playlists/{id}` → `204`.
 - When a scan removes songs, they disappear from `songIds` (a playlist upsert in the feed, `version` +1, `updatedBy`
   unchanged). If such a song comes back within 30 days (§4.4) it reappears at its old position (another upsert,
   `version` +1). A `PUT` of the list while a song is gone drops it for good.
@@ -665,9 +646,8 @@ Edit rights come from `readOnly`.
 ### 5.5 Ratings
 
 - `PUT /api/v1/albums/{id}/rating` `{ "rating": 0..5 }` → `200 { "rating": 4 }`. 0 clears. Idempotent. The rating is the
-  calling user's (§4.5). Album ratings are first-class (not derived from songs) and drive the Auto-DJ stations (§10.1).
-  Songs and artists are not rated through the API; their `userRating` and every `starredAt` are kept as stored (an
-  artist's `meanRating` follows its albums, §4.5).
+  calling user's (§4.5). Album ratings are first-class (not derived from songs) and drive the Auto-DJ stations (§10.1);
+  an artist's `meanRating` follows its albums (§4.5).
 - Each write emits a `userdata` change for the user and a `library.changed` push event.
 
 ### 5.6 Search
@@ -927,18 +907,13 @@ per channel.
 | `id` | string | `q_…`. |
 | `name` | string | 1–100 chars; need not be unique. Without `name`, `load` takes the name of the album, playlist or artist, cut to 100. |
 | `itemsVersion` | int | Monotonic entry-list version, starting at 1; increments only when `entries` changes (edits, shuffle, station refill/prune). |
-| `entries` | `[{entryId, songId, albumId?, durationMs?}]` | Ordered queue entries with stable `entryId`s; duplicates allowed; max 10 000. Omitted on slim `live.updated` broadcasts when `itemsOmitted` is true. |
+| `entries` | `[{entryId, songId, albumId?, durationMs?}]` | Ordered queue entries with stable `entryId`s; duplicates allowed; max 10 000. Omitted on summaries (unless `include=entries`) and slim `live.updated` broadcasts when `itemsOmitted` is true. |
 | `itemsOmitted` | bool | `true` on slim `live.updated` frames when `entries` are omitted (clients re-fetch `GET /live` only when `itemsVersion` advances). |
 | `playback` | `{entryId, songId, index, positionMs, playInstanceId}`\|null | Authoritative current playback pointer. `playInstanceId` is a server-generated UUID rotated on every new song start and used to deduplicate `POST /api/v1/plays`. `null` on an empty queue. |
-| `items` | string[] | Additive display field parallel to `entries` (`entries[i].songId`). Omitted in summaries and slim broadcasts. |
-| `albumIds` | (string\|null)[] | Additive display field parallel to `entries`, each item's album id or `null` for a missing song (§7.9.15). |
-| `runs` | QueueRun[] | Only with `fields=runs`: `items` as album blocks and single songs, see below. |
+| `runs` | QueueRun[] | Only with `include=runs`: `entries` as album blocks and single songs, see below. |
 | `itemCount` | int | Always present. |
-| `currentIndex` | int | 0-based; 0 for an empty queue. |
-| `currentSongId` | string\|null | `items[currentIndex]`. |
-| `positionMs` | int | Position in the current item at `positionAt`. |
-| `positionAt` | timestamp | Server time when `positionMs` was recorded. |
-| `positionMsAt` | int | `positionMs` extrapolated to when the object was rendered (§7.9.2). |
+| `positionAt` | timestamp | Server time when `playback.positionMs` was recorded. |
+| `positionMsAt` | int | `playback.positionMs` extrapolated to when the object was rendered (§7.9.2). |
 | `state` | enum | `playing` \| `paused` \| `stopped`. |
 | `finished` | bool | Playback ran past the last item (§7.7). |
 | `shuffle`, `repeat` | bool, enum | The live queue's modes (§7.9.15). |
@@ -964,7 +939,7 @@ the one played last.
 "playedBy": { "deviceId": "0d3c0000-…", "deviceName": "Pixel", "kind": "phone" }
 ```
 
-**QueueRun** (with `fields=runs`): the queue's items in play order as **album blocks**
+**QueueRun** (with `include=runs`): the queue's entries in play order as **album blocks**
 (the album block rule, §7.9.15: at least 3 consecutive songs of one album, in any track order) and **single
 songs**, so a client can show "First · Alpha · 3 songs" without reading every song. An album run
 with `count` ≥ 3 is an album block; every song outside a block is a run of its own with `count` 1 and its `title`, also
@@ -1003,22 +978,21 @@ Clients extrapolate; the active player corrects with heartbeats.
 ### 7.2 Endpoints
 
 Only Segno creates queues (`live/command load`, `new` / `new_queue`); edits go through `live/command` (`edit_insert`,
-`edit_remove`, `edit_move`) or `/live/edit`, and stations through `load {stationId}` (§7.9). There is no `POST`, `PUT`
+`edit_remove`, `edit_move`), and stations through `load {stationId}` (§7.9). There is no `POST`, `PUT`
 or `PATCH /queues`.
 
 | Method, path | Purpose |
 |---|---|
 | `GET /api/v1/live` | Full live snapshot (`liveRevision`, `serverTime`, `queue` with `entries[]`, `activePlayer`, `devices`, `playTarget`, `endOfQueue`, `nowPlayingAlbumId`). |
-| `POST /api/v1/live/command` | Single-step playback, transfer, load, switch, edit, repeat, shuffle and station commands (§7.9.5). |
+| `POST /api/v1/live/command` | Single-step playback, transfer, load, switch, edit (`edit_insert`/`edit_remove`/`edit_move`), repeat, shuffle and station commands (§7.9.5). |
 | `PATCH /api/v1/live/playback` | The active player's position heartbeats, track advances, seeks and pause/stop reports (§7.6). |
-| `POST /api/v1/live/edit` | Queue entry edits (`append`, `playNext`, `insert`, `remove`, `move`, §7.9.6). |
 | `POST /api/v1/live/save-as-playlist` | Save a queue as a playlist (§7.9.15). |
-| `GET /api/v1/queues` | Summaries (no `items`), last played first: by `playedAt` desc, a queue never played by its `updatedAt`. `ETag` = hash of all `(id, version)`. `fields=items` adds items, `fields=runs` adds `runs` (§7.1); both may be given (`fields=items,runs`). On queue endpoints `fields=` only adds, the one exception to §2.9's selecting rule. With `runs` the ETag also covers the runs (album names and covers change without a new queue version). DJ queues (§10.1) are left out; `station=all` includes them (any other `station` value is `400`). |
-| `GET /api/v1/queues/{id}` | One queue; `include=songs` adds `songs: {songId: Song}`, a map unlike the arrays of albums and playlists, because a queue may hold the same song twice. `fields=runs` adds `runs` (§7.1). The `ETag` stays the version; with `include=songs` or `fields=runs` the answer is never `304`. |
+| `GET /api/v1/queues` | Summaries (no `entries`), last played first: by `playedAt` desc, a queue never played by its `updatedAt`. `ETag` = hash of all `(id, version)`. `include=entries` adds `entries`, `include=runs` adds `runs` (§7.1); both may be given (`include=entries,runs`). With `runs` the ETag also covers the runs (album names and covers change without a new queue version). DJ queues (§10.1) are left out; `station=all` includes them (any other `station` value is `400`). |
+| `GET /api/v1/queues/{id}` | One queue (with `entries`); `include=songs` adds `songs: {songId: Song}`, a map unlike the arrays of albums and playlists, because a queue may hold the same song twice. `include=runs` adds `runs` (§7.1). The `ETag` stays the version; with `include=songs` or `include=runs` the answer is never `304`. |
 
-Queue contents change only through Segno: `/live/edit`, `live/command` (`load`, `new`, `skipAlbum`, `dislike`, `shuffle`)
-and the station refill (§7.9). A client never hits a queue limit; Segno deletes old queues itself (the daily retention and
-a safety cap, §7.8).
+Queue contents change only through Segno: `live/command` (`edit_insert`, `edit_remove`, `edit_move`, `load`, `new`,
+`skipAlbum`, `dislike`, `shuffle`) and the station refill (§7.9). A client never hits a queue limit; Segno deletes old
+queues itself (the daily retention and a safety cap, §7.8).
 
 **Removed songs in queues.** A song removed by a scan stays in `items`; `include=songs` omits it, and the client skips
 it when it comes up. The server never moves `currentIndex` because of it. If the song comes back within 30 days (§4.4)
@@ -1040,10 +1014,10 @@ stays in `items` as missing until it is shown again; it is never removed from qu
 
 ### 7.4 Optimistic concurrency
 
-- The queue ETag is `"<version>"`; `If-Match` on playlists names the version the write is based on (`409 version_conflict`
-  with `current` on mismatch).
+- The queue and playlist ETag is `"<version>"`. Playlist writes are last-write-wins (§5.3).
 - Live Connect writes serialize per user on the server and order client updates strictly by `liveRevision`: clients
-  ignore any snapshot whose `liveRevision` is older than the highest revision already applied.
+  ignore any snapshot whose `liveRevision` is older than the highest revision already applied. Queue edits may pass
+  optional `baseItemsVersion` (`409 version_conflict` with `current` on mismatch).
 
 ### 7.5 Active player (no hard locks)
 
@@ -1252,31 +1226,19 @@ Responses:
 | `dislike` | `albumId?` | Records a station dislike on the live DJ queue, drops the album from the queue, and appends a replacement without recording a skip (`200 { live }`). |
 | `shuffle` / `set_shuffle` | `enabled` (or `on`) bool | Reorders items after the current one (`true`) or restores original rank order (`false`), bumping `itemsVersion` (`200 { live }`). |
 | `repeat` / `set_repeat` | `mode`: `off` \| `all` \| `one` | Updates repeat mode (`200 { live }`). |
-| `edit_insert` | `songId`, `afterEntryId?`, `baseItemsVersion?` | Inserts one song after `afterEntryId` (or at the end), bumping `itemsVersion` (`200 { live }`). |
-| `edit_remove` | `entryId`, `baseItemsVersion?` | Removes `entryId`, bumping `itemsVersion` (and refilling Auto-DJ queues as needed) (`200 { live }`). |
-| `edit_move` | `entryId`, `toIndex`, `baseItemsVersion?` | Moves `entryId` to `toIndex`, bumping `itemsVersion` (`200 { live }`). |
+| `edit_insert` | one of `songId`, `songIds`, or `artistId` (with `order?`, `shuffle?`); optional `afterEntryId` or `at`: `start` \| `next` \| `end` (default `end`); optional `baseItemsVersion` | Inserts song(s) at the chosen position, bumping `itemsVersion` (`200 { live }`). Unknown `afterEntryId` returns `409 index_mismatch` with `current`; unknown songs return `422 unknown_items`. |
+| `edit_remove` | `entryId` or `entryIds`; optional `baseItemsVersion` | Removes matching entry/entries, bumping `itemsVersion` (and refilling Auto-DJ queues as needed) (`200 { live }`). Unknown `entryId` returns `409 index_mismatch` with `current`. |
+| `edit_move` | `entryId` or `entryIds`, `toIndex`; optional `baseItemsVersion` | Moves entry/entries as one block (preserving queue order) so the first lands at `toIndex`, bumping `itemsVersion` (`200 { live }`). Unknown `entryId` returns `409 index_mismatch` with `current`. |
 
 **Station refill is Segno's** (§10.1). When the current item enters the last queued album (on a `PATCH /live/playback`
 track advance, Segno-applied `next`/`jump`, edit, or station start), Segno appends the next album and prunes already-played
 albums in the same transaction, bumping `itemsVersion`. An album left early by hand (`cause` `next`, `previous` or
 `jump` before its last track with fewer than half its tracks heard) is recorded as `skipped`.
 
-#### 7.9.6 Edits: `POST /api/v1/live/edit`
+#### 7.9.6 (Merged into §7.9.5)
 
-No `If-Match`. Segno applies edits in order, bumps `itemsVersion` and `liveRevision`, and keeps the current song current
-(its `entryId` stays stable as its index shifts). Answer `200 { "live": Live, "queue": Queue }` (plus `live.updated`
-with full `entries[]` to all devices).
-
-| `op` | body | effect |
-|---|---|---|
-| `append` | `songIds`, or `artistId` with `order?`, `shuffle?` | at the end |
-| `playNext` | `songIds`, or `artistId` with `order?`, `shuffle?` | after the current item |
-| `insert` | `songIds`, or `artistId` with `order?`, `shuffle?`; and `at`, `songId?` | before index `at` (0…itemCount) |
-| `remove` | `from`, `count?`, `songIds?`; or `indices`, `songIds?`; or `entryIds` | removes the matching entries |
-| `move` | `from`, `at`, `songId?`; or `indices`, `at`, `songIds?`; or `entryId`, `at` | moves item(s) as one block to index `at` |
-
-Index guards (`songId` / `songIds`) return `409 index_mismatch` with `current` if the list changed. Unknown songs return
-`422 unknown_items`. Adding an artist (`artistId` + `order` + `shuffle`) uses the same ordering and errors as `load`.
+Queue entry edits are commands on `POST /api/v1/live/command` (`edit_insert`, `edit_remove`, `edit_move`). There is no
+separate `/live/edit` endpoint.
 
 #### 7.9.7 Play rule and device transfer
 
@@ -1312,18 +1274,18 @@ which broadcasts `live.updated`.
 #### 7.9.10 `userdata.updated`
 
 After each album rating write, not debounced, to the writing user's devices (user data is per user, §4.5):
-`{kind: "album", id, rating, starredAt, updatedBy: {deviceId, deviceName}}`. The `userdata` change and the
+`{kind: "album", id, rating, updatedBy: {deviceId, deviceName}}`. The `userdata` change and the
 debounced `library.changed` stay. A change to the album in `now` also sends `live.updated`.
 
 After each completed play recorded via `POST /api/v1/plays` (§9), Segno sends `userdata.updated` for the song
-(`{kind: "song", id, rating, starredAt, playCount, lastPlayedAt, updatedBy: null}`) and, when an album play or start
-changed, for the album (`{kind: "album", id, rating, starredAt, playCount, lastPlayedAt, lastListenedAt, lastStartedAt,
+(`{kind: "song", id, playCount, lastPlayedAt, updatedBy: null}`) and, when an album play or start
+changed, for the album (`{kind: "album", id, rating, playCount, lastPlayedAt, lastListenedAt, lastStartedAt,
 updatedBy: null}`).
 
 #### 7.9.11 Not offered
 
-The API has no endpoints to create, replace or pause a queue directly (use `POST /api/v1/live/command` and
-`POST /api/v1/live/edit`), no lease endpoints, and no `lease.*`, `queue.command`, `command.done` or `command.failed`
+The API has no endpoints to create, replace or pause a queue directly (use `POST /api/v1/live/command`), no `/live/edit`,
+no lease endpoints, and no `lease.*`, `queue.command`, `command.done` or `command.failed`
 events. A station is started with `load {stationId}`. The apps have no end-of-queue setting of their own (§7.9.12).
 
 #### 7.9.12 End of queue (Segno setting)
@@ -1964,7 +1926,7 @@ There are no `lease.*`, `queue.command`, `command.done` or `command.failed` even
 | `server.shutdown` | all | `{reason: stop}`, also before a restart or an upgrade |
 
 A device receives events about its own writes too and ignores them by `updatedBy.deviceId` + `version`. **QueueSummary**
-= all Queue fields except `items` (and without `runs`: events never carry them; read them with `fields=runs`).
+= all Queue fields except `entries` (and without `runs`: events never carry them; read them with `include=runs`).
 
 ### 11.3 Polling when push is down
 

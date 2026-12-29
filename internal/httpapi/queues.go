@@ -61,7 +61,7 @@ func (s *Server) writeQueue(w http.ResponseWriter, r *http.Request, status int, 
 }
 
 func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal) {
-	withItems, runs := hasField(r, "items"), hasField(r, "runs")
+	withEntries, runs := hasInclude(r, "entries"), hasInclude(r, "runs")
 	withStation := false // station=all adds the DJ queues (§7.2, §10.1)
 	switch r.URL.Query().Get("station") {
 	case "":
@@ -71,20 +71,20 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal
 		s.badRequest(w, r, "station", "all or absent")
 		return
 	}
-	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withItems || runs, withStation)
+	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withEntries || runs, withStation)
 	if err != nil {
 		s.queueError(w, r, err)
 		return
 	}
-	// ETag = hash of all (id, version) (§7.2): heartbeats and renewals do not change it (§7.3).
+	// ETag = hash of all (id, version) (§7.2): heartbeats do not change it (§7.3).
 	h := sha256.New()
-	fmt.Fprintf(h, "%t;%t;%t;", withItems, runs, withStation)
+	fmt.Fprintf(h, "%t;%t;%t;", withEntries, runs, withStation)
 	for _, q := range list {
 		fmt.Fprintf(h, "%s:%d,", q.ID, q.Version)
 	}
 	var body any = list
 	if runs {
-		// fields=runs: album names and covers change without a new queue version, so the runs go into the ETag.
+		// include=runs: album names and covers change without a new queue version, so the runs go into the ETag.
 		rs, err := s.queuesRuns(r.Context(), p.User.ID, list)
 		if err != nil {
 			s.internal(w, r, err)
@@ -92,8 +92,8 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal
 		}
 		out := make([]withRuns, len(list))
 		for i, q := range list {
-			if !withItems { // albumIds come with items (§7.1)
-				q.Items, q.AlbumIDs = nil, nil
+			if !withEntries {
+				q.Entries, q.ItemsOmitted = nil, true
 			}
 			out[i] = withRuns{q, rs[i]}
 		}
@@ -123,7 +123,7 @@ func (s *Server) getQueue(w http.ResponseWriter, r *http.Request, p *principal) 
 		return
 	}
 	w.Header().Set("ETag", `"`+strconv.FormatInt(q.Version, 10)+`"`)
-	include, runs := hasInclude(r, "songs"), hasField(r, "runs")
+	include, runs := hasInclude(r, "songs"), hasInclude(r, "runs")
 	if !include && !runs {
 		s.writeJSON(w, r, http.StatusOK, q)
 		return
@@ -140,7 +140,7 @@ func (s *Server) getQueue(w http.ResponseWriter, r *http.Request, p *principal) 
 		}
 	}
 	if include {
-		if songs, err = s.songMap(r.Context(), p.User.ID, *q.Items); err != nil {
+		if songs, err = s.songMap(r.Context(), p.User.ID, q.SongIDs()); err != nil {
 			s.internal(w, r, err)
 			return
 		}

@@ -139,7 +139,7 @@ func TestAPIQueuePlaylistID(t *testing.T) {
 	if l.Queue["playlistId"] != pl || l.Queue["name"] != "Road" {
 		t.Fatalf("playlist queue %v", l.Queue)
 	}
-	e.do("POST", "/api/v1/live/edit", `{"op":"append","songIds":["`+ids[0]+`"]}`, 200, nil)
+	e.do("POST", "/api/v1/live/command", `{"action":"edit_insert","at":"end","songIds":["`+ids[0]+`"]}`, 200, nil)
 	var again live
 	e.do("GET", "/api/v1/live", "", 200, &again)
 	if again.Queue["playlistId"] != pl {
@@ -150,7 +150,7 @@ func TestAPIQueuePlaylistID(t *testing.T) {
 	if len(qs.Items) != 1 || qs.Items[0]["playlistId"] != pl {
 		t.Fatalf("summaries %v", qs.Items)
 	}
-	e.do("DELETE", "/api/v1/playlists/"+pl, "", 204, nil, "If-Match", `"1"`)
+	e.do("DELETE", "/api/v1/playlists/"+pl, "", 204, nil)
 	var deleted live
 	e.do("GET", "/api/v1/live", "", 200, &deleted)
 	if deleted.Queue["playlistId"] != pl {

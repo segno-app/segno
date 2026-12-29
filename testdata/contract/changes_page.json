@@ -14,7 +14,6 @@
         "id": "album:al_A",
         "data": {
           "rating": 4,
-          "starredAt": null,
           "playCount": 0,
           "lastPlayedAt": null,
           "lastListenedAt": null,
@@ -26,8 +25,6 @@
         "type": "userdata",
         "id": "artist:ar_A",
         "data": {
-          "rating": 0,
-          "starredAt": null,
           "playCount": 0,
           "lastPlayedAt": null,
           "meanRating": 4,

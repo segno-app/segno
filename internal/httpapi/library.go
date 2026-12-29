@@ -1,14 +1,12 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"segno/internal/catalog"
-	"segno/internal/playback"
 )
 
 func fieldsParam(r *http.Request) []string {
@@ -119,15 +117,14 @@ func (s *Server) list(typ string) handlerFunc {
 			s.catalogError(w, r, err)
 			return
 		}
-		if typ != "album" { // only album pages carry progress and resume
-			if page.Items, err = selectAll(page.Items, fieldsParam(r)); err != nil {
-				s.internal(w, r, err)
+		if typ == "album" {
+			if page.Items, err = s.liveAlbums(r, p, page.Items); err != nil {
+				s.m3Error(w, r, err)
 				return
 			}
-		} else if page.Items, err = s.liveAlbums(r, p, page.Items); err != nil {
-			s.m3Error(w, r, err)
-			return
-		} else if !s.selectAlbumPage(w, r, page, &page.Items) {
+		}
+		if page.Items, err = selectAll(page.Items, fieldsParam(r)); err != nil {
+			s.internal(w, r, err)
 			return
 		}
 		s.writeJSON(w, r, http.StatusOK, page)
@@ -140,28 +137,6 @@ func (s *Server) liveAlbums(r *http.Request, p *principal, items []any) ([]any, 
 		return items, nil
 	}
 	return s.Play.LiveAlbums(r.Context(), p.User.ID, items)
-}
-
-// selectAlbumPage applies fields= to the page's items and sets the page's ETag from its body without the albums'
-// resume members (BP-CONN-28: a point moves with every track; a cached list page stays valid). The ETag is weak, as
-// the body can differ in resume under one tag. page is the answer, *items its item list. false: an error
-// was written.
-func (s *Server) selectAlbumPage(w http.ResponseWriter, r *http.Request, page any, items *[]any) bool {
-	all, fields := *items, fieldsParam(r)
-	bare, err := selectAll(playback.WithoutResume(all), fields)
-	if err == nil {
-		*items = bare
-		var b []byte
-		if b, err = json.Marshal(page); err == nil {
-			w.Header().Set("ETag", "W/"+bodyETag(b))
-			*items, err = selectAll(all, fields)
-		}
-	}
-	if err != nil {
-		s.internal(w, r, err)
-		return false
-	}
-	return true
 }
 
 // songsByID is GET /songs?ids=a,b,c (contract §5.2, BP-LIST-03): the songs with those ids in the order asked, each
@@ -287,11 +262,11 @@ func (s *Server) userdataUpdated(r *http.Request, p *principal, id string) {
 	if s.Push == nil {
 		return
 	}
-	rating, at, err := s.Cat.AlbumUserdata(r.Context(), p.User.ID, id)
+	rating, err := s.Cat.AlbumRating(r.Context(), p.User.ID, id)
 	if err != nil {
 		return
 	}
-	s.Push.Publish(p.User.ID, "", "userdata.updated", map[string]any{"kind": "album", "id": id, "rating": rating, "starredAt": at,
+	s.Push.Publish(p.User.ID, "", "userdata.updated", map[string]any{"kind": "album", "id": id, "rating": rating,
 		"updatedBy": map[string]any{"deviceId": p.Device, "deviceName": p.DeviceName}})
 	if s.Play != nil {
 		s.Play.NowChanged(r.Context(), p.User.ID, id)
@@ -310,7 +285,8 @@ func (s *Server) recentAlbums(w http.ResponseWriter, r *http.Request, p *princip
 		s.m3Error(w, r, err)
 		return
 	}
-	if !s.selectAlbumPage(w, r, page, &page.Items) {
+	if page.Items, err = selectAll(page.Items, fieldsParam(r)); err != nil {
+		s.internal(w, r, err)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, page)

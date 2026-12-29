@@ -11,8 +11,8 @@ import (
 	"segno/internal/synthlib"
 )
 
-// Add an artist to the live queue (BP-CONN-15, api-v1 §7.9.6): append, playNext and insert take artistId with order?
-// and shuffle? and add exactly the songs load {artistId, order} puts in its new queue, in the same order.
+// Add an artist to the live queue via POST /api/v1/live/command (edit_insert): takes artistId with order? and
+// shuffle? and adds exactly the songs load {artistId, order} puts in its new queue, in the same order.
 
 // omegaArtist builds Omega with three albums (2001 One, 2010 Two, 2005 Three), rates them so that best (Two, Three,
 // One) differs from discography (One, Three, Two) and newest (Two only), and returns the artist id.
@@ -51,13 +51,27 @@ func (e *apiEnv) artistID(name string) string {
 	return ""
 }
 
+type queueEntryJSON struct {
+	EntryID string
+	SongID  string
+	AlbumID *string
+}
+
+type queuePlaybackJSON struct {
+	EntryID        string
+	SongID         string
+	Index          int
+	PositionMs     int64
+	PlayInstanceID string
+}
+
 type editAnswer struct {
 	Live struct {
 		Queue struct {
 			ID           string
 			Name         string
-			Items        []string
-			CurrentIndex int
+			Entries      []queueEntryJSON
+			Playback     *queuePlaybackJSON
 			ItemsVersion int64
 			Version      int64
 			Shuffle      bool
@@ -66,10 +80,18 @@ type editAnswer struct {
 	}
 }
 
-func (e *apiEnv) edit(body string, status int) editAnswer {
+func (a editAnswer) songIDs() []string {
+	out := make([]string, len(a.Live.Queue.Entries))
+	for i, en := range a.Live.Queue.Entries {
+		out[i] = en.SongID
+	}
+	return out
+}
+
+func (e *apiEnv) editCmd(body string, status int) editAnswer {
 	e.t.Helper()
 	var a editAnswer
-	e.do("POST", "/api/v1/live/edit", body, status, &a)
+	e.do("POST", "/api/v1/live/command", body, status, &a)
 	return a
 }
 
@@ -86,23 +108,23 @@ func TestAPIConnectEditArtist(t *testing.T) {
 
 	want := map[string][]string{}
 	for _, order := range []string{"discography", "newest", "best"} {
-		want[order] = e.command(`{"action":"load","artistId":"`+omega+`","order":"`+order+`"}`, 200).Live.Queue.Items
+		want[order] = e.command(`{"action":"load","artistId":"`+omega+`","order":"`+order+`"}`, 200).songIDs()
 	}
 	if len(want["discography"]) != 6 || len(want["newest"]) != 2 || len(want["best"]) != 6 ||
 		reflect.DeepEqual(want["best"], want["discography"]) {
 		t.Fatalf("test library: discography %d, newest %d, best %d (best must differ from discography)",
 			len(want["discography"]), len(want["newest"]), len(want["best"]))
 	}
-	reload := func() string {
+	reload := func() (string, []queueEntryJSON) {
 		a := e.command(`{"action":"load","albumId":"`+e.albumID("First")+`"}`, 200)
-		return a.Live.Queue.ID
+		return a.Live.Queue.ID, a.Live.Queue.Entries
 	}
 	for _, order := range []string{"discography", "newest", "best"} {
 		add := `"artistId":"` + omega + `","order":"` + order + `"`
 		t.Run("append_"+order, func(t *testing.T) {
 			reload()
-			a := e.edit(`{"op":"append",`+add+`}`, 200)
-			got := a.Live.Queue.Items
+			a := e.editCmd(`{"action":"edit_insert","at":"end",`+add+`}`, 200)
+			got := a.songIDs()
 			if len(got) != len(base)+len(want[order]) || !reflect.DeepEqual(got[:len(base)], base) ||
 				!reflect.DeepEqual(got[len(base):], want[order]) {
 				t.Fatalf("append %s: %v, want %v + %v", order, got, base, want[order])
@@ -111,11 +133,11 @@ func TestAPIConnectEditArtist(t *testing.T) {
 				t.Fatalf("name/shuffle changed: %+v", a.Live.Queue)
 			}
 		})
-		t.Run("insert_"+order, func(t *testing.T) {
-			reload()
-			a := e.edit(`{"op":"insert","at":1,`+add+`}`, 200)
+		t.Run("insert_after_"+order, func(t *testing.T) {
+			_, entries := reload()
+			a := e.editCmd(`{"action":"edit_insert","afterEntryId":"`+entries[0].EntryID+`",`+add+`}`, 200)
 			n := len(want[order])
-			got := a.Live.Queue.Items
+			got := a.songIDs()
 			if len(got) != len(base)+n || got[0] != base[0] || got[1+n] != base[1] ||
 				!reflect.DeepEqual(got[1:1+n], want[order]) {
 				t.Fatalf("insert %s: %v", order, got)
@@ -123,21 +145,22 @@ func TestAPIConnectEditArtist(t *testing.T) {
 		})
 		t.Run("playNext_"+order, func(t *testing.T) {
 			reload()
-			a := e.edit(`{"op":"playNext",`+add+`}`, 200)
+			a := e.editCmd(`{"action":"edit_insert","at":"next",`+add+`}`, 200)
 			n := len(want[order])
-			got := a.Live.Queue.Items
+			got := a.songIDs()
 			if len(got) != len(base)+n || got[0] != base[0] || got[1+n] != base[1] ||
-				!reflect.DeepEqual(got[1:1+n], want[order]) || a.Live.Queue.CurrentIndex != 0 {
-				t.Fatalf("playNext %s: %v (current %d)", order, got, a.Live.Queue.CurrentIndex)
+				!reflect.DeepEqual(got[1:1+n], want[order]) || a.Live.Queue.Playback.Index != 0 {
+				t.Fatalf("playNext %s: %v (current %+v)", order, got, a.Live.Queue.Playback)
 			}
 		})
 	}
 
 	t.Run("default_order_keeps_name", func(t *testing.T) {
+		qid, _ := reload()
 		var q struct{ Name string }
-		e.do("GET", "/api/v1/queues/"+reload(), "", 200, &q)
-		a := e.edit(`{"op":"append","artistId":"`+omega+`"}`, 200)
-		if !reflect.DeepEqual(a.Live.Queue.Items[len(base):], want["discography"]) || a.Live.Queue.Name != q.Name {
+		e.do("GET", "/api/v1/queues/"+qid, "", 200, &q)
+		a := e.editCmd(`{"action":"edit_insert","artistId":"`+omega+`"}`, 200)
+		if !reflect.DeepEqual(a.songIDs()[len(base):], want["discography"]) || a.Live.Queue.Name != q.Name {
 			t.Fatalf("default order: %+v, name was %q", a.Live.Queue, q.Name)
 		}
 	})
@@ -146,8 +169,8 @@ func TestAPIConnectEditArtist(t *testing.T) {
 		differs := false
 		for range 8 {
 			reload()
-			a := e.edit(`{"op":"append","artistId":"`+omega+`","order":"discography","shuffle":true}`, 200)
-			added := a.Live.Queue.Items[len(base):]
+			a := e.editCmd(`{"action":"edit_insert","at":"end","artistId":"`+omega+`","order":"discography","shuffle":true}`, 200)
+			added := a.songIDs()[len(base):]
 			if !reflect.DeepEqual(sorted(added), sorted(want["discography"])) || a.Live.Queue.Shuffle {
 				t.Fatalf("shuffled add: %v shuffle=%v", added, a.Live.Queue.Shuffle)
 			}
@@ -167,24 +190,23 @@ func TestAPIConnectEditArtist(t *testing.T) {
 			status int
 			code   string
 		}{
-			{`{"op":"append","artistId":"ar_nope"}`, 404, "not_found"},
-			{`{"op":"append","artistId":"` + alpha + `","order":"newest"}`, 409, "single_release"},
-			{`{"op":"playNext","artistId":"` + alpha + `","order":"best"}`, 409, "single_release"},
-			{`{"op":"append","artistId":"` + e.artistID("Gamma") + `"}`, 404, "not_found"},
-			{`{"op":"append","artistId":"` + omega + `","order":"bogus"}`, 400, "invalid_request"},
-			{`{"op":"append","artistId":"` + omega + `","songIds":["` + base[0] + `"]}`, 400, "invalid_request"},
-			{`{"op":"append","artistId":"` + omega + `","songIds":[]}`, 400, "invalid_request"},
-			{`{"op":"remove","from":0,"artistId":"` + omega + `"}`, 400, "invalid_request"},
-			{`{"op":"move","from":0,"at":1,"artistId":"` + omega + `"}`, 400, "invalid_request"},
+			{`{"action":"edit_insert","artistId":"ar_nope"}`, 404, "not_found"},
+			{`{"action":"edit_insert","artistId":"` + alpha + `","order":"newest"}`, 409, "single_release"},
+			{`{"action":"edit_insert","at":"next","artistId":"` + alpha + `","order":"best"}`, 409, "single_release"},
+			{`{"action":"edit_insert","artistId":"` + e.artistID("Gamma") + `"}`, 404, "not_found"},
+			{`{"action":"edit_insert","artistId":"` + omega + `","order":"bogus"}`, 400, "invalid_request"},
+			{`{"action":"edit_insert","artistId":"` + omega + `","songIds":["` + base[0] + `"]}`, 400, "invalid_request"},
+			{`{"action":"edit_insert","artistId":"` + omega + `","songIds":[]}`, 400, "invalid_request"},
+			{`{"action":"edit_insert","at":"bogus","artistId":"` + omega + `"}`, 400, "invalid_request"},
 		} {
 			p.Code = ""
-			e.do("POST", "/api/v1/live/edit", c.body, c.status, &p)
+			e.do("POST", "/api/v1/live/command", c.body, c.status, &p)
 			if p.Code != c.code && c.code != "" {
 				t.Errorf("%s: code %q, want %q", c.body, p.Code, c.code)
 			}
 		}
-		if a := e.edit(`{"op":"append","artistId":"`+alpha+`"}`, 200); len(a.Live.Queue.Items) != len(base)+2 {
-			t.Errorf("Alpha discography: %v", a.Live.Queue.Items)
+		if a := e.editCmd(`{"action":"edit_insert","artistId":"`+alpha+`"}`, 200); len(a.songIDs()) != len(base)+2 {
+			t.Errorf("Alpha discography: %v", a.songIDs())
 		}
 	})
 
@@ -198,7 +220,7 @@ func TestAPIConnectEditArtist(t *testing.T) {
 		q0 := l["live"].(map[string]any)["queue"].(map[string]any)
 		iv0 := int64(q0["itemsVersion"].(float64))
 		qid := q0["id"].(string)
-		a := e.edit(`{"op":"append","artistId":"`+omega+`","order":"best"}`, 200)
+		a := e.editCmd(`{"action":"edit_insert","at":"end","artistId":"`+omega+`","order":"best"}`, 200)
 		if a.Live.Queue.ItemsVersion != iv0+1 {
 			t.Fatalf("itemsVersion %d, was %d", a.Live.Queue.ItemsVersion, iv0)
 		}

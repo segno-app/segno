@@ -11,18 +11,14 @@ import (
 	"segno/internal/store"
 )
 
-// Playlists (contract §4.5, §5.3, REQ-PL-01). Whole-list writes with a version, like queues. A tombstoned song stays in
-// playlist_songs but is hidden from songIds and the counts until it is revived or pruned (BP-PL-01).
+// Playlists (contract §4.5, §5.3, REQ-PL-01). Last-write-wins writes; version still increments on every write for ETag
+// and feed sync. A tombstoned song stays in playlist_songs but is hidden from songIds and the counts until it is
+// revived or pruned (BP-PL-01).
 
 // Errors of playlist writes.
 var (
 	ErrForbidden = errors.New("forbidden")
 )
-
-// ErrVersionConflict is 409 version_conflict; Current is the playlist as it is now.
-type ErrVersionConflict struct{ Current *Playlist }
-
-func (e *ErrVersionConflict) Error() string { return "version conflict" }
 
 // ErrUnknownItems is 422 unknown_items.
 type ErrUnknownItems struct{ IDs []string }
@@ -296,13 +292,11 @@ func (c *Catalog) playlistChanged(id string) {
 	}
 }
 
-// writePlaylist checks ownership and, when version >= 0, the version, then runs fn and bumps the version as a write
-// by device.
-func (c *Catalog) writePlaylist(ctx context.Context, user, device, id string, version int64, fn func(tx *store.Tx) error) error {
+// writePlaylist checks ownership, then runs fn and bumps the version as a write by device.
+func (c *Catalog) writePlaylist(ctx context.Context, user, device, id string, fn func(tx *store.Tx) error) error {
 	err := c.St.WriteSeq(ctx, func(tx *store.Tx) error {
 		var owner string
-		var cur int64
-		err := tx.QueryRow("SELECT owner_id, version FROM playlists WHERE id = ? AND removed_at IS NULL", id).Scan(&owner, &cur)
+		err := tx.QueryRow("SELECT owner_id FROM playlists WHERE id = ? AND removed_at IS NULL", id).Scan(&owner)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -317,9 +311,6 @@ func (c *Catalog) writePlaylist(ctx context.Context, user, device, id string, ve
 			}
 			return ErrForbidden
 		}
-		if version >= 0 && version != cur {
-			return &ErrVersionConflict{}
-		}
 		if err := fn(tx); err != nil {
 			return err
 		}
@@ -328,10 +319,6 @@ func (c *Catalog) writePlaylist(ctx context.Context, user, device, id string, ve
 			device, c.Now().UnixMilli(), tx.NextSeq(), id)
 		return err
 	})
-	var vc *ErrVersionConflict
-	if errors.As(err, &vc) {
-		vc.Current, _, _ = c.Playlist(ctx, user, id, false)
-	}
 	if err == nil {
 		c.playlistChanged(id)
 	}
@@ -339,7 +326,7 @@ func (c *Catalog) writePlaylist(ctx context.Context, user, device, id string, ve
 }
 
 // ReplacePlaylist is PUT /playlists/{id}: the whole playlist; hidden entries are dropped for good (BP-PL-01).
-func (c *Catalog) ReplacePlaylist(ctx context.Context, user, device, id string, version int64, in PlaylistInput) (*Playlist, error) {
+func (c *Catalog) ReplacePlaylist(ctx context.Context, user, device, id string, in PlaylistInput) (*Playlist, error) {
 	if in.Name == nil || *in.Name == "" {
 		return nil, &ErrBadParam{"name", "required"}
 	}
@@ -353,7 +340,7 @@ func (c *Catalog) ReplacePlaylist(ctx context.Context, user, device, id string, 
 	if in.Public != nil {
 		public = *in.Public
 	}
-	err := c.writePlaylist(ctx, user, device, id, version, func(tx *store.Tx) error {
+	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		if err := checkSongs(tx, *in.SongIDs); err != nil {
 			return err
 		}
@@ -367,11 +354,11 @@ func (c *Catalog) ReplacePlaylist(ctx context.Context, user, device, id string, 
 }
 
 // PatchPlaylist is PATCH /playlists/{id}: name, comment, public; the list is untouched.
-func (c *Catalog) PatchPlaylist(ctx context.Context, user, device, id string, version int64, in PlaylistInput) (*Playlist, error) {
+func (c *Catalog) PatchPlaylist(ctx context.Context, user, device, id string, in PlaylistInput) (*Playlist, error) {
 	if in.Name != nil && *in.Name == "" {
 		return nil, &ErrBadParam{"name", "must not be empty"}
 	}
-	err := c.writePlaylist(ctx, user, device, id, version, func(tx *store.Tx) error {
+	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		if in.Name != nil {
 			if _, err := tx.Exec("UPDATE playlists SET name = ?, sort_key = ? WHERE id = ?", *in.Name, library.SortKey(*in.Name), id); err != nil {
 				return err
@@ -392,12 +379,12 @@ func (c *Catalog) PatchPlaylist(ctx context.Context, user, device, id string, ve
 	return c.afterWrite(ctx, user, id, err)
 }
 
-// AppendPlaylist is POST /playlists/{id}/songs: append without If-Match; order and duplicates are kept.
+// AppendPlaylist is POST /playlists/{id}/songs: append songs; order and duplicates are kept.
 func (c *Catalog) AppendPlaylist(ctx context.Context, user, device, id string, songIDs []string) (*Playlist, error) {
 	if songIDs == nil {
 		return nil, &ErrBadParam{"songIds", "required"}
 	}
-	err := c.writePlaylist(ctx, user, device, id, -1, func(tx *store.Tx) error {
+	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		var n, next int
 		if err := tx.QueryRow("SELECT count(*), coalesce(max(pos) + 1, 0) FROM playlist_songs WHERE playlist_id = ?", id).
 			Scan(&n, &next); err != nil {
@@ -416,7 +403,7 @@ func (c *Catalog) AppendPlaylist(ctx context.Context, user, device, id string, s
 
 // SetPlaylistCover stores an uploaded cover (BP-COV-03); the bytes live in the database (ADR-03).
 func (c *Catalog) SetPlaylistCover(ctx context.Context, user, device, id string, cv library.Cover, data []byte) (*Playlist, error) {
-	err := c.writePlaylist(ctx, user, device, id, -1, func(tx *store.Tx) error {
+	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		if _, err := tx.Exec("INSERT INTO uploaded_covers(id, mime, width, height, data, created_at) VALUES(?, ?, ?, ?, ?, ?) "+
 			"ON CONFLICT DO NOTHING", cv.ID, cv.MIME, cv.Width, cv.Height, data, c.Now().UnixMilli()); err != nil {
 			return err
@@ -430,7 +417,7 @@ func (c *Catalog) SetPlaylistCover(ctx context.Context, user, device, id string,
 // ClearPlaylistCover removes the uploaded cover (admin page): the playlist falls back to its mosaic. The
 // bytes stay in uploaded_covers (another playlist may share them by content id).
 func (c *Catalog) ClearPlaylistCover(ctx context.Context, user, device, id string) (*Playlist, error) {
-	err := c.writePlaylist(ctx, user, device, id, -1, func(tx *store.Tx) error {
+	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		_, err := tx.Exec("UPDATE playlists SET cover_id = NULL WHERE id = ?", id)
 		return err
 	})
@@ -438,8 +425,8 @@ func (c *Catalog) ClearPlaylistCover(ctx context.Context, user, device, id strin
 }
 
 // DeletePlaylist is DELETE /playlists/{id}: a tombstone for the feed (BP-FEED-02).
-func (c *Catalog) DeletePlaylist(ctx context.Context, user, device, id string, version int64) error {
-	return c.writePlaylist(ctx, user, device, id, version, func(tx *store.Tx) error {
+func (c *Catalog) DeletePlaylist(ctx context.Context, user, device, id string) error {
+	return c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
 		_, err := tx.Exec("UPDATE playlists SET removed_at = ? WHERE id = ?", c.Now().UnixMilli(), id)
 		return err
 	})

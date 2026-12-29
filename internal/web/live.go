@@ -43,16 +43,16 @@ func (s *Pages) liveNav(r *http.Request, u auth.User) liveNav {
 // queueTitle is a queue's title: the item at its cursor, the album name inside an album run, else the song title
 // (queues have no names for display, contract §7.9.15).
 func queueTitle(q *playback.Queue, songs map[string]*catalog.Song) string {
-	if q.CurrentSongID == nil {
+	if q.Playback == nil || q.Playback.SongID == "" {
 		return "Empty queue"
 	}
-	so := songs[*q.CurrentSongID]
+	so := songs[q.Playback.SongID]
 	if so == nil {
 		return "Unavailable song"
 	}
-	if q.AlbumIDs != nil {
-		ids, i := *q.AlbumIDs, q.CurrentIndex
-		same := func(j int) bool { return j >= 0 && j < len(ids) && ids[j] != nil && *ids[j] == so.AlbumID }
+	if q.Entries != nil {
+		es, i := *q.Entries, q.CurrentIndex()
+		same := func(j int) bool { return j >= 0 && j < len(es) && es[j].AlbumID != nil && *es[j].AlbumID == so.AlbumID }
 		if same(i-1) || same(i+1) {
 			return so.AlbumName
 		}

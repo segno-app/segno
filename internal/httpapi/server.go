@@ -39,8 +39,6 @@ type Server struct {
 
 	noDeviceHeader sync.Map // device id → true: a missing Segno-Device was logged for it
 
-	idemMu sync.Mutex // one create with an Idempotency-Key at a time (§2.8)
-
 	readyMu sync.Mutex
 	ready   map[string]map[readyWaiter]bool // transcode key → devices that got 202 for it (media.ready, §11.2)
 }
@@ -104,7 +102,6 @@ func (s *Server) Handler() http.Handler {
 		a("GET /api/v1/live", s.live)
 		a("POST /api/v1/live/command", s.liveCommand)
 		a("PATCH /api/v1/live/playback", s.livePlayback)
-		a("POST /api/v1/live/edit", s.liveEdit)
 		a("POST /api/v1/live/save-as-playlist", s.saveAsPlaylist)
 		a("GET /api/v1/events", s.events)
 		a("POST /api/v1/plays", s.uploadPlays)

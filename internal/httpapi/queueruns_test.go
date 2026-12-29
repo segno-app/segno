@@ -114,18 +114,18 @@ func TestAPIQueueRuns(t *testing.T) {
 
 	var list struct {
 		Items []struct {
-			ID    string
-			Items []string
-			Runs  []runJSON
+			ID      string
+			Entries []queueEntryJSON
+			Runs    []runJSON
 		}
 	}
-	rec := e.do("GET", "/api/v1/queues?fields=runs", "", 200, &list)
+	rec := e.do("GET", "/api/v1/queues?include=runs", "", 200, &list)
 	if len(list.Items) != 2 {
 		t.Fatalf("queues: %+v", list)
 	}
 	for _, it := range list.Items {
-		if it.Items != nil {
-			t.Error("fields=runs added items")
+		if it.Entries != nil {
+			t.Error("include=runs added entries")
 		}
 		if it.ID == q.ID {
 			check("GET /queues", it.Runs)
@@ -133,39 +133,39 @@ func TestAPIQueueRuns(t *testing.T) {
 			t.Errorf("empty queue runs: %+v", it.Runs)
 		}
 	}
-	if strings.Contains(rec.Body.String(), `"albumIds"`) { // albumIds come with items (§7.1)
-		t.Error("fields=runs added albumIds")
+	if strings.Contains(rec.Body.String(), `"albumIds"`) {
+		t.Error("include=runs added albumIds")
 	}
 	if !strings.Contains(rec.Body.String(), `"runs":[]`) || !strings.Contains(rec.Body.String(), `{"albumId":null,"start":4,"count":1}`) {
 		t.Errorf("body: %s", rec.Body.String())
 	}
-	if e.req("GET", "/api/v1/queues?fields=runs", "", "If-None-Match", rec.Header().Get("ETag")).Code != 304 {
+	if e.req("GET", "/api/v1/queues?include=runs", "", "If-None-Match", rec.Header().Get("ETag")).Code != 304 {
 		t.Error("unchanged runs not 304")
 	}
 	if plain := e.req("GET", "/api/v1/queues", ""); plain.Header().Get("ETag") == rec.Header().Get("ETag") ||
 		strings.Contains(plain.Body.String(), `"runs"`) {
-		t.Error("runs without fields=runs, or same ETag")
+		t.Error("runs without include=runs, or same ETag")
 	}
 	var both struct {
-		Items []struct{ Items []string }
+		Items []struct{ Entries []queueEntryJSON }
 	}
-	e.do("GET", "/api/v1/queues?fields=items,runs", "", 200, &both)
-	if both.Items[0].Items == nil && both.Items[1].Items == nil {
-		t.Error("fields=items,runs lost items")
+	e.do("GET", "/api/v1/queues?include=entries,runs", "", 200, &both)
+	if both.Items[0].Entries == nil && both.Items[1].Entries == nil {
+		t.Error("include=entries,runs lost entries")
 	}
 
 	var one struct {
-		Items []string
-		Runs  []runJSON
-		Songs map[string]any
+		Entries []queueEntryJSON
+		Runs    []runJSON
+		Songs   map[string]any
 	}
-	rec = e.do("GET", "/api/v1/queues/"+q.ID+"?fields=runs&include=songs", "", 200, &one)
+	rec = e.do("GET", "/api/v1/queues/"+q.ID+"?include=runs,songs", "", 200, &one)
 	check("GET /queues/{id}", one.Runs)
-	if len(one.Items) != 5 || len(one.Songs) != 3 || rec.Header().Get("ETag") == "" {
-		t.Errorf("one: %d items, %d songs, ETag %s", len(one.Items), len(one.Songs), rec.Header().Get("ETag"))
+	if len(one.Entries) != 5 || len(one.Songs) != 3 || rec.Header().Get("ETag") == "" {
+		t.Errorf("one: %d entries, %d songs, ETag %s", len(one.Entries), len(one.Songs), rec.Header().Get("ETag"))
 	}
 	if strings.Contains(e.req("GET", "/api/v1/queues/"+q.ID, "").Body.String(), `"runs"`) {
-		t.Error("runs without fields=runs")
+		t.Error("runs without include=runs")
 	}
 
 	var st struct {
@@ -177,7 +177,7 @@ func TestAPIQueueRuns(t *testing.T) {
 	}
 	var sq struct{ Runs []runJSON }
 	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &st)
-	e.do("GET", "/api/v1/queues/"+st.Live.Queue.ID+"?fields=runs", "", 200, &sq)
+	e.do("GET", "/api/v1/queues/"+st.Live.Queue.ID+"?include=runs", "", 200, &sq)
 	if len(sq.Runs) == 0 || sq.Runs[0].AlbumID == nil {
 		t.Errorf("station queue runs %+v", sq.Runs)
 	}

@@ -45,7 +45,6 @@
         "discSubtitle": null,
         "sampleCount": 22050,
         "genres": [],
-        "tags": [],
         "file": {
           "suffix": "flac",
           "contentType": "audio/flac",
@@ -89,8 +88,6 @@
         "waveform": null,
         "createdAt": "2026-11-10T12:00:00.000Z",
         "updatedAt": "2026-11-10T12:00:00.000Z",
-        "userRating": 0,
-        "starredAt": null,
         "playCount": 0,
         "lastPlayedAt": null
       }

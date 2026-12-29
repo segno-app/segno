@@ -170,53 +170,65 @@ type ActivePlayer struct {
 	ActivationKind string `json:"activationKind"` // "play" | "transfer"
 }
 
-// Queue is the Connect v2 Queue wire object (with additive display fields for web/clients).
+// Queue is the Connect v2 Queue wire object (single authoritative representation via entries[] and playback).
 type Queue struct {
-	ID            string             `json:"id"`
-	Name          string             `json:"name,omitempty"`
-	ItemsVersion  int64              `json:"itemsVersion"`
-	Entries       *[]QueueEntry      `json:"entries,omitempty"`
-	ItemsOmitted  bool               `json:"itemsOmitted"`
-	Playback      *PlaybackRef       `json:"playback"`
-	PositionMsAt  int64              `json:"positionMsAt"`
-	State         string             `json:"state"`
-	Finished      bool               `json:"finished"`
-	Shuffle       bool               `json:"shuffle"`
-	Repeat        string             `json:"repeat"`
-	Station       string             `json:"station,omitempty"`
-	Items         *[]string          `json:"items,omitempty"`
-	AlbumIDs      *[]*string         `json:"albumIds,omitempty"`
-	ItemCount     int                `json:"itemCount"`
-	CurrentIndex  int                `json:"currentIndex"`
-	CurrentSongID *string            `json:"currentSongId,omitempty"`
-	PositionMs    int64              `json:"positionMs"`
-	PositionAt    string             `json:"positionAt,omitempty"`
-	Version       int64              `json:"version"`
-	UpdatedAt     string             `json:"updatedAt,omitempty"`
-	UpdatedBy     *catalog.DeviceRef `json:"updatedBy,omitempty"`
-	PlayedAt      *string            `json:"playedAt,omitempty"`
-	PlayedBy      *PlayerRef         `json:"playedBy,omitempty"`
-	CreatedAt     string             `json:"createdAt,omitempty"`
-	CreatedBy     *catalog.DeviceRef `json:"createdBy,omitempty"`
-	PlaylistID    string             `json:"playlistId,omitempty"`
-	Now           *NowBlock          `json:"now,omitempty"`
+	ID           string             `json:"id"`
+	Name         string             `json:"name,omitempty"`
+	ItemsVersion int64              `json:"itemsVersion"`
+	Entries      *[]QueueEntry      `json:"entries,omitempty"`
+	ItemsOmitted bool               `json:"itemsOmitted"`
+	Playback     *PlaybackRef       `json:"playback"`
+	PositionMsAt int64              `json:"positionMsAt"`
+	State        string             `json:"state"`
+	Finished     bool               `json:"finished"`
+	Shuffle      bool               `json:"shuffle"`
+	Repeat       string             `json:"repeat"`
+	Station      string             `json:"station,omitempty"`
+	ItemCount    int                `json:"itemCount"`
+	PositionAt   string             `json:"positionAt,omitempty"`
+	Version      int64              `json:"version"`
+	UpdatedAt    string             `json:"updatedAt,omitempty"`
+	UpdatedBy    *catalog.DeviceRef `json:"updatedBy,omitempty"`
+	PlayedAt     *string            `json:"playedAt,omitempty"`
+	PlayedBy     *PlayerRef         `json:"playedBy,omitempty"`
+	CreatedAt    string             `json:"createdAt,omitempty"`
+	CreatedBy    *catalog.DeviceRef `json:"createdBy,omitempty"`
+	PlaylistID   string             `json:"playlistId,omitempty"`
+	Now          *NowBlock          `json:"now,omitempty"`
+}
+
+// SongIDs returns the song IDs in queue order when Entries is populated.
+func (q *Queue) SongIDs() []string {
+	if q == nil || q.Entries == nil {
+		return nil
+	}
+	out := make([]string, len(*q.Entries))
+	for i, e := range *q.Entries {
+		out[i] = e.SongID
+	}
+	return out
+}
+
+// CurrentIndex returns playback.index or 0 when playback is nil.
+func (q *Queue) CurrentIndex() int {
+	if q == nil || q.Playback == nil {
+		return 0
+	}
+	return q.Playback.Index
 }
 
 // NowBlock is the display metadata for the current song.
 type NowBlock struct {
-	SongID         string         `json:"songId"`
-	Title          string         `json:"title"`
-	ArtistName     string         `json:"artistName"`
-	ArtistID       *string        `json:"artistId"`
-	Year           *int           `json:"year"`
-	AlbumID        string         `json:"albumId"`
-	AlbumName      string         `json:"albumName"`
-	Cover          *catalog.Cover `json:"cover"`
-	DurationMs     int64          `json:"durationMs"`
-	AlbumRating    int            `json:"albumRating"`
-	AlbumStarredAt *string        `json:"albumStarredAt"`
-	SongRating     int            `json:"songRating"`
-	SongStarredAt  *string        `json:"songStarredAt"`
+	SongID      string         `json:"songId"`
+	Title       string         `json:"title"`
+	ArtistName  string         `json:"artistName"`
+	ArtistID    *string        `json:"artistId"`
+	Year        *int           `json:"year"`
+	AlbumID     string         `json:"albumId"`
+	AlbumName   string         `json:"albumName"`
+	Cover       *catalog.Cover `json:"cover"`
+	DurationMs  int64          `json:"durationMs"`
+	AlbumRating int            `json:"albumRating"`
 }
 
 // row is one queues table row.
@@ -495,8 +507,6 @@ func (s *Service) render(ctx context.Context, db q, r *row, _ string, withItems 
 		Repeat:       repeat,
 		Station:      r.station.String,
 		ItemCount:    len(r.items),
-		CurrentIndex: r.idx,
-		PositionMs:   r.pos,
 		PositionAt:   catalog.FormatTime(r.posAt),
 		Version:      r.version,
 		UpdatedAt:    catalog.FormatTime(r.updatedAt),
@@ -513,35 +523,26 @@ func (s *Service) render(ctx context.Context, db q, r *row, _ string, withItems 
 		out.PlayedAt = &t
 	}
 	if cur := r.currentSong(); cur != "" {
-		out.CurrentSongID = &cur
-		pi := r.playInstanceID.String
-		if pi == "" {
-			pi = newUUID()
-		}
 		out.Playback = &PlaybackRef{
 			EntryID:        r.currentEntryID(),
 			SongID:         cur,
 			Index:          r.idx,
 			PositionMs:     r.pos,
-			PlayInstanceID: pi,
+			PlayInstanceID: r.playInstanceID.String,
 		}
 	}
 	if withItems {
-		entries, albums := queueEntries(ctx, db, r.items, r.entryIDs)
+		entries := queueEntries(ctx, db, r.items, r.entryIDs)
 		out.Entries = &entries
-		items := append([]string{}, r.items...)
-		out.Items = &items
-		out.AlbumIDs = &albums
 	}
 	out.Now = s.nowBlock(ctx, db, r.user, r.currentSong())
 	return out
 }
 
-func queueEntries(ctx context.Context, db q, items, entryIDs []string) ([]QueueEntry, []*string) {
+func queueEntries(ctx context.Context, db q, items, entryIDs []string) []QueueEntry {
 	entries := make([]QueueEntry, len(items))
-	albums := make([]*string, len(items))
 	if len(items) == 0 {
-		return entries, albums
+		return entries
 	}
 	b, _ := json.Marshal(items)
 	rows, err := db.QueryContext(ctx, "SELECT id, album_id, duration_ms FROM songs WHERE removed_at IS NULL AND id IN (SELECT value FROM json_each(?))",
@@ -568,7 +569,6 @@ func queueEntries(ctx context.Context, db q, items, entryIDs []string) ([]QueueE
 			if info.album != "" {
 				v := info.album
 				al = &v
-				albums[i] = &v
 			}
 			if info.dur > 0 {
 				d := info.dur
@@ -581,7 +581,7 @@ func queueEntries(ctx context.Context, db q, items, entryIDs []string) ([]QueueE
 		}
 		entries[i] = QueueEntry{EntryID: eid, SongID: sid, AlbumID: al, DurationMs: dur}
 	}
-	return entries, albums
+	return entries
 }
 
 func albumIDs(ctx context.Context, db q, items []string) []*string {
@@ -618,15 +618,15 @@ func (s *Service) nowBlock(ctx context.Context, db q, user, song string) *NowBlo
 	}
 	n := &NowBlock{}
 	var cid sql.NullString
-	var cw, ch, ast, sst, year sql.NullInt64
+	var cw, ch, year sql.NullInt64
 	var artist sql.NullString
 	err := db.QueryRowContext(ctx, "SELECT s.id, s.title, coalesce(json_extract(s.doc, '$.artistName'), ''), a.id, a.name, "+
-		"c.id, c.width, c.height, s.duration_ms, coalesce(ua.rating, 0), ua.starred_at, coalesce(us.rating, 0), us.starred_at, s.year, "+
+		"c.id, c.width, c.height, s.duration_ms, coalesce(ua.rating, 0), s.year, "+
 		"(SELECT sa.artist_id FROM song_artists sa WHERE sa.song_id = s.id AND sa.role = 0 ORDER BY sa.pos LIMIT 1) FROM songs s "+
 		"JOIN albums a ON a.id = s.album_id LEFT JOIN covers c ON c.id = "+library.AlbumCover+catalog.UDJoin("albums", "ua", "a", user)+
-		catalog.UDJoin("songs", "us", "s", user)+"WHERE s.id = ?", song).
+		"WHERE s.id = ?", song).
 		Scan(&n.SongID, &n.Title, &n.ArtistName, &n.AlbumID, &n.AlbumName, &cid, &cw, &ch, &n.DurationMs, &n.AlbumRating,
-			&ast, &n.SongRating, &sst, &year, &artist)
+			&year, &artist)
 	if err != nil {
 		return nil
 	}
@@ -638,14 +638,6 @@ func (s *Service) nowBlock(ctx context.Context, db q, user, song string) *NowBlo
 			n.Cover.Original.Width, n.Cover.Original.Height = int(cw.Int64), int(ch.Int64)
 		}
 	}
-	opt := func(v sql.NullInt64) *string {
-		if !v.Valid {
-			return nil
-		}
-		t := catalog.FormatTime(v.Int64)
-		return &t
-	}
-	n.AlbumStarredAt, n.SongStarredAt = opt(ast), opt(sst)
 	if year.Valid {
 		y := int(year.Int64)
 		n.Year = &y

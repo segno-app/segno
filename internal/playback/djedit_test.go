@@ -28,10 +28,10 @@ func (e *env) liveRowOf(q string) *row {
 func TestDJEditApplied(t *testing.T) {
 	e := newEnv(t)
 	r, _ := e.station()
-	n := len(*r.Items)
-	res, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "append", SongIDs: []string{"so_short"}})
-	if err != nil || res.Live == nil {
-		t.Fatalf("append to the DJ queue: %+v %v", res, err)
+	n := len(*r.Entries)
+	res := e.cmd("phone", CommandInput{Action: "edit_insert", At: "end", SongIDs: &[]string{"so_short"}})
+	if res.Live == nil {
+		t.Fatalf("append to the DJ queue: %+v", res)
 	}
 	q := e.liveRowOf(r.ID)
 	if q.stationID() != "liked" || len(q.items) != n+1 || q.items[n] != "so_short" {
@@ -56,40 +56,31 @@ func TestDJEditRefillsAfterRemoval(t *testing.T) {
 		t.Fatalf("one album only: %v", albums)
 	}
 	before := e.liveRowOf(q).items
-	if _, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "insert", At: ptr(0), SongIDs: []string{before[at]}}); err != nil {
-		t.Fatal(err)
-	}
-	var drop []int
-	for i, a := range e.albumsOf(e.liveRowOf(q)) {
+	e.cmd("phone", CommandInput{Action: "edit_insert", At: "start", SongIDs: &[]string{before[at]}})
+	cur := e.liveRowOf(q)
+	var drop []string
+	for i, a := range e.albumsOf(cur) {
 		if i > 0 && a == second {
-			drop = append(drop, i)
+			drop = append(drop, cur.entryIDs[i])
 		}
 	}
-	res, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "remove", Indices: drop})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := e.cmd("phone", CommandInput{Action: "edit_remove", EntryIDs: drop})
 	after := e.liveRowOf(q)
 	got := e.albumsOf(after)
 	last := got[len(got)-1]
 	if after.idx != 1 || got[0] != second || got[1] != first || last == first || last == second {
 		t.Fatalf("after removing %s: albums %v, cursor %d", second, got, after.idx)
 	}
-	if res.Live.Queue == nil || res.Live.Queue.ItemsVersion != after.itemsVersion || len(*res.Live.Queue.Items) != len(after.items) {
+	if res.Live.Queue == nil || res.Live.Queue.ItemsVersion != after.itemsVersion || len(*res.Live.Queue.Entries) != len(after.items) {
 		t.Fatalf("answer mismatch: %+v vs %d", res.Live.Queue, after.itemsVersion)
 	}
 }
 
 func TestDJEditEmptiedStaysEmpty(t *testing.T) {
 	e := newEnv(t)
-	r, albums := e.station()
-	all := make([]int, len(albums))
-	for i := range all {
-		all[i] = i
-	}
-	if _, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "remove", Indices: all}); err != nil {
-		t.Fatal(err)
-	}
+	r, _ := e.station()
+	cur := e.liveRowOf(r.ID)
+	e.cmd("phone", CommandInput{Action: "edit_remove", EntryIDs: append([]string{}, cur.entryIDs...)})
 	if after := e.liveRowOf(r.ID); after.stationID() != "liked" || len(after.items) != 0 {
 		t.Fatalf("after removing all: station %q items %v", after.stationID(), after.items)
 	}
@@ -127,9 +118,7 @@ func TestDJEditSkipAlbumDropsSplitAlbum(t *testing.T) {
 	r, albums := e.station()
 	q := r.ID
 	album, song := albums[0], outsider(albums)
-	if _, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "playNext", SongIDs: []string{song}}); err != nil {
-		t.Fatal(err)
-	}
+	e.cmd("phone", CommandInput{Action: "edit_insert", At: "next", SongIDs: &[]string{song}})
 	if got := e.albumsOf(e.liveRowOf(q)); got[2] != album {
 		t.Fatalf("the album is not split: %v", got)
 	}
@@ -146,9 +135,7 @@ func TestDJEditSkipAlbumDropsPartBefore(t *testing.T) {
 	r, albums := e.station()
 	q := r.ID
 	album, song := albums[0], outsider(albums)
-	if _, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "playNext", SongIDs: []string{song}}); err != nil {
-		t.Fatal(err)
-	}
+	e.cmd("phone", CommandInput{Action: "edit_insert", At: "next", SongIDs: &[]string{song}})
 	e.patch("phone", PlaybackPatch{QueueID: q, Index: ptr(2), PositionMs: 0})
 	cur := e.liveRowOf(q)
 	if e.albumsOf(cur)[cur.idx] != album || cur.items[slices.Index(cur.items, song)-1] != cur.items[0] {

@@ -46,15 +46,15 @@ func TestLoadReusesAlbumQueue(t *testing.T) {
 	if again.ID != first.ID || e.queueCount() != 1 {
 		t.Fatalf("resume: queue %s (first %s), %d queues", again.ID, first.ID, e.queueCount())
 	}
-	if l := e.live(); l.Queue.CurrentIndex != 2 || l.Queue.PositionMs != 5000 {
-		t.Fatalf("resumed at %d/%d", l.Queue.CurrentIndex, l.Queue.PositionMs)
+	if l := e.live(); l.Queue.CurrentIndex() != 2 || l.Queue.Playback.PositionMs != 5000 {
+		t.Fatalf("resumed at %d/%d", l.Queue.CurrentIndex(), l.Queue.Playback.PositionMs)
 	}
 	// Finished: Play from Start reuses it at the first song and it is no longer finished.
 	e.patch("phone", PlaybackPatch{QueueID: again.ID, PositionMs: 200000, Finished: true})
 	e.advance(time.Minute)
 	start := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
-	if l := e.live(); start.ID != first.ID || l.Queue.CurrentIndex != 0 || l.Queue.Finished {
-		t.Fatalf("play from start: queue %s, index %d, finished %v", start.ID, l.Queue.CurrentIndex, l.Queue.Finished)
+	if l := e.live(); start.ID != first.ID || l.Queue.CurrentIndex() != 0 || l.Queue.Finished {
+		t.Fatalf("play from start: queue %s, index %d, finished %v", start.ID, l.Queue.CurrentIndex(), l.Queue.Finished)
 	}
 	// Another album, then back: still the one queue per album.
 	e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_2", TargetHere: true})
@@ -71,9 +71,7 @@ func TestLoadSkipsEditedOrShuffledQueue(t *testing.T) {
 	e := newEnv(t)
 	e.withPlaylist()
 	q := e.playPlaylist()
-	if _, err := e.s.Edit(e.ctx, "u_1", "phone", EditInput{Op: "append", SongIDs: []string{"so_6"}}); err != nil {
-		t.Fatal(err)
-	}
+	e.cmd("phone", CommandInput{Action: "edit_insert", At: "end", SongIDs: &[]string{"so_6"}})
 	e.advance(time.Minute)
 	q2 := e.playPlaylist()
 	if q2 == q || e.queueCount() != 2 {

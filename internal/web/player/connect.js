@@ -64,7 +64,7 @@ export class Connect {
     }
   }
 
-  get currentIndex() { return this.here ? this.index : this.live?.queue?.currentIndex ?? 0 }
+  get currentIndex() { return this.here ? this.index : this.live?.queue?.playback?.index ?? 0 }
 
   get positionMs() {
     if (this.here) return this.engine.positionMs
@@ -185,7 +185,7 @@ export class Connect {
       this.queue = q
       this.entries = q.entries
     } else if (q && this.queue?.id === q.id) {
-      this.queue = { ...this.queue, ...q, entries: this.entries, items: this.queue.items, albumIds: this.queue.albumIds }
+      this.queue = { ...this.queue, ...q, entries: this.entries }
     } else if (q) {
       this.queue = q
       this.entries = []
@@ -255,8 +255,7 @@ export class Connect {
   jump(index) {
     const entry = this.entries[index]
     if (this.here && entry) return this.applyControl({ action: 'jump', entryId: entry.entryId, songId: entry.songId, positionMs: 0 })
-    const q = this.live?.queue
-    return this.command('jump', { index, entryId: entry?.entryId, songId: q?.items?.[index], positionMs: 0, targetHere: !this.playing })
+    return this.command('jump', { index, entryId: entry?.entryId, songId: entry?.songId, positionMs: 0, targetHere: !this.playing })
   }
 
   load(what) { return this.command('load', { ...what, targetHere: true }) }
@@ -273,9 +272,9 @@ export class Connect {
     }
   }
 
-  async edit(op, body) {
+  async edit(action, body = {}) {
     try {
-      const res = await this.api.post('/live/edit', { op, ...body })
+      const res = await this.api.post('/live/command', { action, ...body })
       if (res?.live) await this.applyLive(res.live)
       return true
     } catch (e) {

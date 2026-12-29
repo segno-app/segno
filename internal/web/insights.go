@@ -102,16 +102,15 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 			c.Device = q.PlayedBy.DeviceName
 		}
 		var ids []string
-		if q.CurrentSongID != nil {
-			ids = append(ids, *q.CurrentSongID)
+		if q.Playback != nil && q.Playback.SongID != "" {
+			ids = append(ids, q.Playback.SongID)
 		}
-		if q.Items != nil { // every queue's items: each card folds them open and shut
-			ids = append(ids, *q.Items...)
-		}
+		qSongs := q.SongIDs()
+		ids = append(ids, qSongs...)
 		songs := s.songsByID(r, u.ID, ids)
 		c.Title = queueTitle(q, songs)
-		if q.CurrentSongID != nil {
-			if so := songs[*q.CurrentSongID]; so != nil {
+		if q.Playback != nil && q.Playback.SongID != "" {
+			if so := songs[q.Playback.SongID]; so != nil {
 				c.Track, c.Cover = so.Title, so.Cover
 				c.SongID, c.AlbumID, c.AlbumName, c.Artist = so.ID, so.AlbumID, so.AlbumName, so.ArtistName
 				if len(so.Artists) > 0 {
@@ -125,26 +124,22 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 		}
 		c.Open = show == q.ID || r.URL.Query().Get("open") == q.ID
 		var ordered []*catalog.Song
-		if q.Items != nil {
-			for _, id := range *q.Items {
-				ordered = append(ordered, songs[id])
-			}
+		for _, id := range qSongs {
+			ordered = append(ordered, songs[id])
 		}
-		c.Strip = makeStrip(ordered, q.CurrentIndex, q.Finished)
+		c.Strip = makeStrip(ordered, q.CurrentIndex(), q.Finished)
 		c.QTitle = queueTitleFor(c.Strip)
 		c.Caption = queueCaption(q, active, platforms, s.Now())
-		c.List = trackList(ordered, q.CurrentIndex, q.Finished)
+		c.List = trackList(ordered, q.CurrentIndex(), q.Finished)
 		c.DJ = q.Station != ""
 		c.Empty = q.ItemCount == 0
 		c.LiveCard = isLive
 		if active != nil {
 			c.HolderKind = platforms[active.DeviceID]
 		}
-		if q.Items != nil {
-			for _, id := range *q.Items {
-				if so := songs[id]; so != nil {
-					c.TotalMs += so.DurationMs
-				}
+		for _, id := range qSongs {
+			if so := songs[id]; so != nil {
+				c.TotalMs += so.DurationMs
 			}
 		}
 		if isLive {
@@ -244,9 +239,8 @@ func (s *Pages) webPlaylists(w http.ResponseWriter, r *http.Request, u auth.User
 }
 
 func (s *Pages) adminDeletePlaylist(w http.ResponseWriter, r *http.Request, u auth.User) {
-	v, _ := strconv.ParseInt(r.PostFormValue("version"), 10, 64)
 	msg, bad := "Playlist deleted.", false
-	if err := s.Cat.DeletePlaylist(r.Context(), u.ID, webDevice(u), r.PostFormValue("id"), v); err != nil {
+	if err := s.Cat.DeletePlaylist(r.Context(), u.ID, webDevice(u), r.PostFormValue("id")); err != nil {
 		msg, bad = "Not deleted: "+err.Error(), true
 	}
 	s.back(w, r, "/playlists", msg, bad)

@@ -34,7 +34,7 @@ func TestHiddenTracksAPI(t *testing.T) {
 	e.st.R.QueryRow("SELECT id FROM albums WHERE name = 'Bonus'").Scan(&albumID)
 	body := `{"name":"Mix","songIds":["` + ids[0] + `","` + ids[3] + `"]}`
 	var pl struct{ ID string }
-	e.do("POST", "/api/v1/playlists", body, 201, &pl, "Idempotency-Key", "hidden-1")
+	e.do("POST", "/api/v1/playlists", body, 201, &pl)
 	cursor, _ := e.sync("", "500")
 
 	srv := httptest.NewServer(e.h)

@@ -21,7 +21,9 @@ type CommandInput struct {
 	ToDeviceID       string    `json:"toDeviceId"`
 	QueueID          string    `json:"queueId"`
 	EntryID          string    `json:"entryId"`
+	EntryIDs         []string  `json:"entryIds"`
 	AfterEntryID     *string   `json:"afterEntryId"`
+	At               string    `json:"at"` // edit_insert: "next" | "end"
 	BaseItemsVersion int64     `json:"baseItemsVersion"`
 	ToIndex          *int      `json:"toIndex"`
 	SongID           *string   `json:"songId"`
@@ -852,40 +854,79 @@ func (s *Service) cmdSetShuffle(ctx context.Context, user, device string, in Com
 }
 
 func (s *Service) cmdEditInsert(ctx context.Context, user, device string, in CommandInput) (*CommandResponse, int, error) {
-	if in.SongID == nil || *in.SongID == "" {
-		return nil, 0, &ErrBadParam{"songId", "required for edit_insert"}
+	if in.At != "" && in.At != "start" && in.At != "next" && in.At != "end" {
+		return nil, 0, &ErrBadParam{"at", "must be start, next, or end"}
 	}
+	if in.At != "" && in.AfterEntryID != nil && *in.AfterEntryID != "" {
+		return nil, 0, &ErrBadParam{"at", "not together with afterEntryId"}
+	}
+	var add []string
+	switch {
+	case in.ArtistID != "":
+		if (in.SongID != nil && *in.SongID != "") || in.SongIDs != nil {
+			return nil, 0, &ErrBadParam{"artistId", "not together with songId/songIds"}
+		}
+		ids, _, _, err := s.loadSongs(ctx, user, CommandInput{ArtistID: in.ArtistID, Order: in.Order, Shuffle: in.Shuffle})
+		if err != nil {
+			return nil, 0, err
+		}
+		add = ids
+	case in.SongIDs != nil:
+		if len(*in.SongIDs) == 0 {
+			return nil, 0, &ErrBadParam{"songIds", "must not be empty"}
+		}
+		add = *in.SongIDs
+	case in.SongID != nil && *in.SongID != "":
+		add = []string{*in.SongID}
+	default:
+		return nil, 0, &ErrBadParam{"songId", "songId, songIds, or artistId required for edit_insert"}
+	}
+
 	resp, err := s.editWith(ctx, user, device, "edit_insert", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
 			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
-		if err := checkItems(ctx, tx, []string{*in.SongID}); err != nil {
+		if err := checkItems(ctx, tx, add); err != nil {
 			return nil, nil, nil, 0, false, false, err
 		}
-		if len(r.items)+1 > MaxItems {
+		if len(r.items)+len(add) > MaxItems {
 			return nil, nil, nil, 0, false, false, ErrTooManyItems
 		}
 		at := len(r.items)
-		if in.AfterEntryID != nil && *in.AfterEntryID != "" {
+		switch {
+		case in.AfterEntryID != nil && *in.AfterEntryID != "":
 			idx := r.entryIndex(*in.AfterEntryID)
 			if idx < 0 {
 				return nil, nil, nil, 0, false, false, errMismatch
 			}
 			at = idx + 1
+		case in.At == "start":
+			at = 0
+		case in.At == "next":
+			if len(r.items) > 0 {
+				at = min(r.idx+1, len(r.items))
+			} else {
+				at = 0
+			}
 		}
-		items := slices.Insert(append([]string{}, r.items...), at, *in.SongID)
-		eids := slices.Insert(append([]string{}, r.entryIDs...), at, newEntryID())
+		newIDs := makeEntryIDs(len(add))
+		items := slices.Insert(append([]string{}, r.items...), at, add...)
+		eids := slices.Insert(append([]string{}, r.entryIDs...), at, newIDs...)
 		var ranks []int64
 		if r.ranks != nil {
-			nextRank := int64(len(items))
+			nextRank := int64(len(r.items))
 			for _, rk := range r.ranks {
 				nextRank = max(nextRank, rk+1)
 			}
-			ranks = slices.Insert(append([]int64{}, r.ranks...), at, nextRank)
+			addRanks := make([]int64, len(add))
+			for i := range addRanks {
+				addRanks[i] = nextRank + int64(i)
+			}
+			ranks = slices.Insert(append([]int64{}, r.ranks...), at, addRanks...)
 		}
 		cur := r.idx
-		if len(items) > 1 && at <= cur {
-			cur++
+		if len(r.items) > 0 && at <= cur {
+			cur += len(add)
 		}
 		return items, eids, ranks, cur, false, true, nil
 	})
@@ -893,30 +934,51 @@ func (s *Service) cmdEditInsert(ctx context.Context, user, device string, in Com
 }
 
 func (s *Service) cmdEditRemove(ctx context.Context, user, device string, in CommandInput) (*CommandResponse, int, error) {
-	if in.EntryID == "" {
-		return nil, 0, &ErrBadParam{"entryId", "required for edit_remove"}
+	if in.EntryID != "" && len(in.EntryIDs) > 0 {
+		return nil, 0, &ErrBadParam{"entryIds", "not together with entryId"}
+	}
+	targetIDs := in.EntryIDs
+	if in.EntryID != "" {
+		targetIDs = []string{in.EntryID}
+	}
+	if len(targetIDs) == 0 {
+		return nil, 0, &ErrBadParam{"entryId", "entryId or entryIds required for edit_remove"}
 	}
 	resp, err := s.editWith(ctx, user, device, "edit_remove", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
 			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
-		at := r.entryIndex(in.EntryID)
-		if at < 0 {
-			return nil, nil, nil, 0, false, false, errMismatch
+		drop := map[int]bool{}
+		for _, eid := range targetIDs {
+			idx := r.entryIndex(eid)
+			if idx < 0 {
+				return nil, nil, nil, 0, false, false, errMismatch
+			}
+			drop[idx] = true
 		}
-		items := slices.Delete(append([]string{}, r.items...), at, at+1)
-		eids := slices.Delete(append([]string{}, r.entryIDs...), at, at+1)
+		items := make([]string, 0, len(r.items)-len(drop))
+		eids := make([]string, 0, len(r.entryIDs)-len(drop))
 		var ranks []int64
 		if r.ranks != nil {
-			ranks = slices.Delete(append([]int64{}, r.ranks...), at, at+1)
+			ranks = make([]int64, 0, len(r.ranks)-len(drop))
 		}
-		cur := r.idx
-		curGone := false
-		if at == cur {
-			cur = min(at, max(len(items)-1, 0))
-			curGone = true
-		} else if at < cur {
-			cur--
+		cur := 0
+		curGone := drop[r.idx]
+		for i := range r.items {
+			if drop[i] {
+				continue
+			}
+			if i < r.idx {
+				cur++
+			}
+			items = append(items, r.items[i])
+			eids = append(eids, r.entryIDs[i])
+			if ranks != nil {
+				ranks = append(ranks, r.ranks[i])
+			}
+		}
+		if curGone {
+			cur = min(cur, max(len(items)-1, 0))
 		}
 		return items, eids, ranks, cur, curGone, true, nil
 	})
@@ -924,38 +986,88 @@ func (s *Service) cmdEditRemove(ctx context.Context, user, device string, in Com
 }
 
 func (s *Service) cmdEditMove(ctx context.Context, user, device string, in CommandInput) (*CommandResponse, int, error) {
-	if in.EntryID == "" || in.ToIndex == nil {
-		return nil, 0, &ErrBadParam{"entryId", "entryId and toIndex required for edit_move"}
+	if in.ToIndex == nil {
+		return nil, 0, &ErrBadParam{"toIndex", "required for edit_move"}
+	}
+	if in.EntryID != "" && len(in.EntryIDs) > 0 {
+		return nil, 0, &ErrBadParam{"entryIds", "not together with entryId"}
+	}
+	targetIDs := in.EntryIDs
+	if in.EntryID != "" {
+		targetIDs = []string{in.EntryID}
+	}
+	if len(targetIDs) == 0 {
+		return nil, 0, &ErrBadParam{"entryId", "entryId or entryIds required for edit_move"}
+	}
+	to := *in.ToIndex
+	if to < 0 {
+		return nil, 0, &ErrBadParam{"toIndex", "must be >= 0"}
 	}
 	resp, err := s.editWith(ctx, user, device, "edit_move", func(ctx context.Context, tx *sql.Tx, r *row) ([]string, []string, []int64, int, bool, bool, error) {
 		if in.BaseItemsVersion > 0 && in.BaseItemsVersion != r.itemsVersion {
 			return nil, nil, nil, 0, false, false, s.conflict(ctx, tx, r, device)
 		}
-		from := r.entryIndex(in.EntryID)
-		to := *in.ToIndex
-		if from < 0 || to < 0 || to >= len(r.items) {
+		picked := map[int]bool{}
+		for _, eid := range targetIDs {
+			idx := r.entryIndex(eid)
+			if idx < 0 {
+				return nil, nil, nil, 0, false, false, errMismatch
+			}
+			if picked[idx] {
+				return nil, nil, nil, 0, false, false, &ErrBadParam{"entryIds", "duplicate entryId"}
+			}
+			picked[idx] = true
+		}
+		if to > len(r.items)-len(picked) {
 			return nil, nil, nil, 0, false, false, errMismatch
 		}
-		if from == to {
-			return r.items, r.entryIDs, r.ranks, r.idx, false, false, nil
+		// Partition into kept entries and moved block (preserving queue order inside the block).
+		type elem struct {
+			song    string
+			eid     string
+			rank    int64
+			current bool
 		}
-		song := r.items[from]
-		eid := r.entryIDs[from]
-		items := slices.Insert(slices.Delete(append([]string{}, r.items...), from, from+1), to, song)
-		eids := slices.Insert(slices.Delete(append([]string{}, r.entryIDs...), from, from+1), to, eid)
+		var kept, block []elem
+		for i := range r.items {
+			var rk int64
+			if r.ranks != nil {
+				rk = r.ranks[i]
+			}
+			el := elem{r.items[i], r.entryIDs[i], rk, i == r.idx}
+			if picked[i] {
+				block = append(block, el)
+			} else {
+				kept = append(kept, el)
+			}
+		}
+		merged := make([]elem, 0, len(r.items))
+		merged = append(merged, kept[:to]...)
+		merged = append(merged, block...)
+		merged = append(merged, kept[to:]...)
+
+		changed := false
+		items := make([]string, len(merged))
+		eids := make([]string, len(merged))
 		var ranks []int64
 		if r.ranks != nil {
-			rk := r.ranks[from]
-			ranks = slices.Insert(slices.Delete(append([]int64{}, r.ranks...), from, from+1), to, rk)
+			ranks = make([]int64, len(merged))
 		}
 		cur := r.idx
-		switch {
-		case cur == from:
-			cur = to
-		case from < cur && to >= cur:
-			cur--
-		case from > cur && to <= cur:
-			cur++
+		for i, el := range merged {
+			items[i], eids[i] = el.song, el.eid
+			if ranks != nil {
+				ranks[i] = el.rank
+			}
+			if el.current {
+				cur = i
+			}
+			if eids[i] != r.entryIDs[i] {
+				changed = true
+			}
+		}
+		if !changed {
+			return r.items, r.entryIDs, r.ranks, r.idx, false, false, nil
 		}
 		return items, eids, ranks, cur, false, true, nil
 	})

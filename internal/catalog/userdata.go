@@ -37,16 +37,12 @@ func (c *Catalog) SetAlbumRating(ctx context.Context, user, id string, rating in
 	})
 }
 
-// AlbumUserdata reads user's rating and starredAt of an album (the userdata.updated event, contract §7.9.10).
-func (c *Catalog) AlbumUserdata(ctx context.Context, user, id string) (int, *string, error) {
+// AlbumRating reads user's rating of an album (the userdata.updated event, contract §7.9.10).
+func (c *Catalog) AlbumRating(ctx context.Context, user, id string) (int, error) {
 	var rating int
-	var at sql.NullInt64
-	err := c.St.R.QueryRowContext(ctx, "SELECT coalesce(ua.rating, 0), ua.starred_at FROM albums a"+UDJoin("albums", "ua", "a", user)+
-		"WHERE a.id = ?", id).Scan(&rating, &at)
-	if err != nil {
-		return 0, nil, err
-	}
-	return rating, optTime(at), nil
+	err := c.St.R.QueryRowContext(ctx, "SELECT coalesce(ua.rating, 0) FROM albums a"+UDJoin("albums", "ua", "a", user)+
+		"WHERE a.id = ?", id).Scan(&rating)
+	return rating, err
 }
 
 // TouchUserdata writes user's row of an item of table ("songs", "albums", "artists") with a new ud_seq: set (such as

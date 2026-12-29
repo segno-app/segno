@@ -24,9 +24,6 @@
         "genres": [
           "Thrash"
         ],
-        "tags": [
-          "American"
-        ],
         "releaseTypes": [],
         "recordLabel": null,
         "catalogNumber": null,
@@ -65,7 +62,6 @@
         "createdAt": "2026-11-10T12:00:00.000Z",
         "updatedAt": "2026-11-10T12:00:00.000Z",
         "userRating": 4,
-        "starredAt": null,
         "playCount": 0,
         "lastPlayedAt": null,
         "lastListenedAt": null,
@@ -88,8 +84,6 @@
       "accent": null,
       "windowColors": null,
       "cover": null,
-      "userRating": 0,
-      "starredAt": null,
       "playCount": 0,
       "lastPlayedAt": null,
       "meanRating": 4,

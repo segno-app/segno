@@ -386,7 +386,7 @@ func TestDescription(t *testing.T) {
 	e.build(a)
 	e.scan(Request{})
 	if got := e.one("SELECT name || '|' || ext_id || '|' || year || '|' || json_extract(doc, '$.artistName') || '|' || " +
-		"json_extract(doc, '$.recordLabel') || '|' || json_extract(doc, '$.tags[0]') || '|' || json_extract(doc, '$.releaseTypes[0]') FROM albums"); got != "The X|123|2003|Satriani & Vai|Epic|Kawaii Metal|ep" {
+		"json_extract(doc, '$.recordLabel') || '|' || json_extract(doc, '$.genres[0]') || '|' || json_extract(doc, '$.releaseTypes[0]') FROM albums"); got != "The X|123|2003|Satriani & Vai|Epic|Kawaii Metal|ep" {
 		t.Errorf("album = %q", got)
 	}
 	if n := e.count("SELECT count(*) FROM album_artists WHERE role = 2"); n != 1 {
@@ -394,9 +394,6 @@ func TestDescription(t *testing.T) {
 	}
 	if got := e.one("SELECT json_extract(doc, '$.artistName') FROM songs"); got != "Satriani & Vai" {
 		t.Errorf("song shows its album's artists: %q", got)
-	}
-	if got := e.one("SELECT json_extract(doc, '$.tags') FROM songs"); got != `["Kawaii Metal"]` {
-		t.Errorf("song tags = %s, want the album's from the sidecar", got)
 	}
 	// Genres are the sidecar's tags.
 	if got := e.one("SELECT json_extract(s.doc, '$.genres') || json_extract(a.doc, '$.genres') FROM songs s JOIN albums a ON a.id = s.album_id"); got != `["Kawaii Metal"]["Kawaii Metal"]` {
@@ -763,10 +760,10 @@ func TestGenresAndReleaseTypesFromFileTags(t *testing.T) {
 	b.Sidecar = map[string]any{"version": 1, "album": map[string]any{"releaseType": 11, "tags": []any{}}}
 	e.build(a, b)
 	e.scan(Request{})
-	if got := e.one("SELECT group_concat(name || json_extract(doc, '$.genres') || json_extract(doc, '$.tags') || json_extract(doc, '$.releaseTypes'), ' ') " +
-		"FROM (SELECT * FROM albums ORDER BY name)"); got != `X["Heavy Metal","Rock","Shred"]["Heavy Metal","Rock","Shred"]["album","demo","mixtape/street"] `+
-		`Y["Jazz"]["Jazz"]["live"]` {
-		t.Errorf("album genres|tags|releaseTypes = %s", got)
+	if got := e.one("SELECT group_concat(name || json_extract(doc, '$.genres') || json_extract(doc, '$.releaseTypes'), ' ') " +
+		"FROM (SELECT * FROM albums ORDER BY name)"); got != `X["Heavy Metal","Rock","Shred"]["album","demo","mixtape/street"] `+
+		`Y["Jazz"]["live"]` {
+		t.Errorf("album genres|releaseTypes = %s", got)
 	}
 	if n := e.count("SELECT count(*) FROM songs s JOIN albums a ON a.id = s.album_id WHERE json_extract(s.doc, '$.genres') != json_extract(a.doc, '$.genres')"); n != 0 {
 		t.Errorf("%d songs without their album's genres", n)

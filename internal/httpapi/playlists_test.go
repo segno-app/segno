@@ -1,16 +1,10 @@
 package httpapi
 
 import (
-	"context"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"segno/internal/catalog"
@@ -36,8 +30,8 @@ func (e *apiEnv) songIDs(name string) []string {
 	return nil
 }
 
-// Playlists (contract §5.3): create with Idempotency-Key, versions and If-Match, append, rename, hide and revive
-// removed songs (BP-PL-01), delete, and the feed.
+// Playlists (contract §5.3): create, last-write-wins PUT/PATCH/DELETE, append, hide and revive
+// removed songs (BP-PL-01), and the feed.
 func TestAPIPlaylists(t *testing.T) {
 	e := newAPI(t)
 	first, double := e.songIDs("First"), e.songIDs("Double")
@@ -45,7 +39,7 @@ func TestAPIPlaylists(t *testing.T) {
 
 	body := `{"name":"Mix","songIds":["` + first[0] + `","` + double[0] + `"]}`
 	var pl catalog.Playlist
-	w := e.do("POST", "/api/v1/playlists", body, 201, &pl, "Idempotency-Key", "k1")
+	w := e.do("POST", "/api/v1/playlists", body, 201, &pl)
 	if pl.Version != 1 || pl.SongCount != 2 || pl.ReadOnly || pl.Owner.Name != "alice" || w.Header().Get("ETag") != `"1"` ||
 		pl.UpdatedBy == nil || pl.UpdatedBy.DeviceName != "Pixel" || pl.Cover != nil || len(pl.Mosaic) != 1 { // no upload, no picture yet: the mosaic
 		t.Fatalf("created = %+v %v", pl, w.Header())
@@ -54,34 +48,18 @@ func TestAPIPlaylists(t *testing.T) {
 	if _, snap := e.sync("", "3"); !slices.Contains(snap, "upsert playlist "+pl.ID) {
 		t.Errorf("snapshot without the playlist: %v", snap)
 	}
-	var again catalog.Playlist
-	e.do("POST", "/api/v1/playlists", body, 201, &again, "Idempotency-Key", "k1")
-	if again.ID != pl.ID {
-		t.Error("idempotent replay created a second playlist")
-	}
-	e.do("POST", "/api/v1/playlists", `{"name":"Other"}`, 400, nil, "Idempotency-Key", "k1")
 	e.do("POST", "/api/v1/playlists", `{"name":"Bad","songIds":["so_nope"]}`, 422, nil)
 	e.do("POST", "/api/v1/playlists", `{"songIds":[]}`, 400, nil)
 
 	path := "/api/v1/playlists/" + pl.ID
 	put := `{"name":"Mix 2","comment":"c","public":false,"songIds":["` + double[0] + `","` + first[0] + `","` + first[0] + `"]}`
-	e.do("PUT", path, put, 428, nil)
-	var conflict struct {
-		Code        string
-		Current     catalog.Playlist
-		CurrentKind string
-	}
-	e.do("PUT", path, put, 409, &conflict, "If-Match", `"7"`)
-	if conflict.Code != "version_conflict" || conflict.Current.Version != 1 || conflict.CurrentKind != "playlist" {
-		t.Errorf("conflict = %+v", conflict)
-	}
-	e.do("PUT", path, put, 200, &pl, "If-Match", `"1"`)
+	e.do("PUT", path, put, 200, &pl)
 	if pl.Version != 2 || pl.Name != "Mix 2" || pl.SongCount != 3 {
 		t.Errorf("after PUT = %+v", pl)
 	}
 	e.do("POST", path+"/songs", `{}`, 400, nil)
 	e.do("POST", path+"/songs", `{"songIds":["`+first[1]+`"]}`, 200, &pl)
-	e.do("PATCH", path, `{"name":"Renamed"}`, 200, &pl, "If-Match", `"3"`)
+	e.do("PATCH", path, `{"name":"Renamed"}`, 200, &pl)
 	if pl.Version != 4 || pl.Name != "Renamed" || pl.SongCount != 4 {
 		t.Errorf("after append and PATCH = %+v", pl)
 	}
@@ -154,8 +132,7 @@ func TestAPIPlaylists(t *testing.T) {
 		t.Errorf("library counts = %v", lib.Counts)
 	}
 
-	e.do("DELETE", path, "", 409, nil, "If-Match", `"1"`)
-	e.do("DELETE", path, "", 204, nil, "If-Match", `"6"`)
+	e.do("DELETE", path, "", 204, nil)
 	e.do("GET", path, "", 404, nil)
 	_, changes = e.sync(cursor, "500")
 	if !slices.Contains(changes, "delete playlist "+pl.ID) {
@@ -196,83 +173,6 @@ func TestAPISearch(t *testing.T) {
 	}
 	e.do("GET", "/api/v1/search?q=", "", 400, nil)
 	e.do("GET", "/api/v1/search?q=x&types=genre", "", 400, nil)
-}
-
-// eofFunc is a body that calls fn once it is read.
-type eofFunc struct {
-	io.Reader
-	fn func()
-}
-
-func (b eofFunc) Read(p []byte) (int, error) {
-	n, err := b.Reader.Read(p)
-	if err == io.EOF {
-		b.fn()
-	}
-	return n, err
-}
-
-// Idempotency-Key (§2.8, BP-IDEM-01): a retry while the first request runs, or after its connection was lost, makes no
-// second playlist.
-func TestAPIIdempotentRetries(t *testing.T) {
-	e := newAPI(t)
-	count := func() (n int) {
-		if err := e.st.R.QueryRow("SELECT count(*) FROM playlists").Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	for _, key := range []string{"a", "b", "c", "d", "e"} {
-		var wg sync.WaitGroup
-		before := count()
-		var answers [4]string
-		for i := range answers {
-			wg.Go(func() {
-				w := e.req("POST", "/api/v1/playlists", `{"name":"Mix"}`, "Idempotency-Key", key)
-				if w.Code != http.StatusCreated {
-					t.Errorf("status %d: %s", w.Code, w.Body)
-				}
-				var pl catalog.Playlist
-				json.Unmarshal(w.Body.Bytes(), &pl)
-				answers[i] = pl.ID
-			})
-		}
-		wg.Wait()
-		if answers[0] == "" || answers != [4]string{answers[0], answers[0], answers[0], answers[0]} {
-			t.Errorf("answers name different playlists: %v", answers)
-		}
-		if n := count() - before; n != 1 {
-			t.Errorf("4 requests at once with one key made %d playlists", n)
-		}
-	}
-
-	before := count()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	r := httptest.NewRequest("POST", "/api/v1/playlists", eofFunc{strings.NewReader(`{"name":"Lost"}`), cancel}).WithContext(ctx)
-	r.Header.Set("Authorization", "Bearer "+e.token)
-	r.Header.Set("Idempotency-Key", "lost")
-	w := httptest.NewRecorder()
-	e.h.ServeHTTP(w, r)
-	if w.Code != http.StatusCreated {
-		t.Errorf("connection lost: %d %s", w.Code, w.Body)
-	}
-	var pl catalog.Playlist
-	e.do("POST", "/api/v1/playlists", `{"name":"Lost"}`, 201, &pl, "Idempotency-Key", "lost")
-	song := e.songIDs("First")[0]
-	for range 2 { // "Add to playlist" sent twice (§5.3)
-		w := e.do("POST", "/api/v1/playlists/"+pl.ID+"/songs", `{"songIds":["`+song+`"]}`, 200, &pl, "Idempotency-Key", "add")
-		if pl.SongCount != 1 || w.Header().Get("ETag") != `"2"` {
-			t.Errorf("append sent twice: %d songs, ETag %s", pl.SongCount, w.Header().Get("ETag"))
-		}
-	}
-	e.do("POST", "/api/v1/playlists/"+pl.ID+"/songs", `{"songIds":["`+song+`"]}`, 200, &pl)
-	if pl.SongCount != 2 {
-		t.Errorf("append without a key: %d songs", pl.SongCount)
-	}
-	if n := count() - before; n != 1 {
-		t.Errorf("a retry after a lost connection: %d playlists", n)
-	}
 }
 
 // A playlist or album whose name is longer than a queue's may be: the queue gets the name cut (§7.9.5); a name the

@@ -392,7 +392,7 @@
       if (inflight) reloadPending = true; else location.reload();
       return;
     }
-    var items = q && q.items ? q.items.join(',') : null;
+    var items = q && q.entries ? q.entries.map(function (e) { return e.entryId; }).join(',') : null;
     if (items !== null) {
       if (lastItems !== null && items !== lastItems) {
         lastItems = items;
@@ -434,7 +434,8 @@
       if (seek) seek.max = n.durationMs;
       setText('[data-live-dur]', fmt(n.durationMs));
     }
-    setText('[data-live-kidx]', q.currentIndex + 1);
+    var curIdx = q.playback ? q.playback.index : 0;
+    setText('[data-live-kidx]', curIdx + 1);
     setText('[data-live-kcount]', q.itemCount);
     state.pos = q.positionMsAt; state.at = Date.now(); state.playing = playing;
     // The track list (ADR-14): only the current row is marked, with the playing device's icon; the title
@@ -445,7 +446,7 @@
     var prev = card.querySelector('[data-live-rows] .trow.cur'), next = null;
     var prevVisible = prev ? onScreen(prev) : true;
     card.querySelectorAll('[data-live-rows] .trow[data-index]').forEach(function (b) {
-      var cur = !q.finished && +b.getAttribute('data-index') === q.currentIndex;
+      var cur = !q.finished && q.playback && +b.getAttribute('data-index') === q.playback.index;
       b.classList.toggle('cur', cur);
       if (cur) { b.setAttribute('aria-current', 'true'); next = b; } else b.removeAttribute('aria-current');
       var g = b.querySelector('[data-devg]');

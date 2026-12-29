@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"segno/internal/catalog"
 	"segno/internal/playback"
@@ -82,29 +81,17 @@ func (s *Server) songMap(ctx context.Context, user string, ids []string) (map[st
 	return out, nil
 }
 
-// hasField reports whether fields= names f; on queue endpoints fields= only adds members (items, runs; §7.2).
-func hasField(r *http.Request, f string) bool {
-	for _, v := range fieldsParam(r) {
-		if v == f {
-			return true
-		}
-	}
-	return false
-}
-
 // withRuns is a queue with its runs.
 type withRuns struct {
 	*playback.Queue
 	Runs []QueueRun `json:"runs"`
 }
 
-// queuesRuns computes the runs of every queue with one batched song lookup; the queues must carry items.
+// queuesRuns computes the runs of every queue with one batched song lookup; the queues must carry entries.
 func (s *Server) queuesRuns(ctx context.Context, user string, qs []*playback.Queue) ([][]QueueRun, error) {
 	all := []string{}
 	for _, q := range qs {
-		if q.Items != nil {
-			all = append(all, *q.Items...)
-		}
+		all = append(all, q.SongIDs()...)
 	}
 	songs, err := s.songMap(ctx, user, all)
 	if err != nil {
@@ -112,11 +99,7 @@ func (s *Server) queuesRuns(ctx context.Context, user string, qs []*playback.Que
 	}
 	out := make([][]QueueRun, len(qs))
 	for i, q := range qs {
-		var items []string
-		if q.Items != nil {
-			items = *q.Items
-		}
-		out[i] = queueRuns(items, songs)
+		out[i] = queueRuns(q.SongIDs(), songs)
 	}
 	return out, nil
 }

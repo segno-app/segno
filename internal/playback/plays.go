@@ -230,7 +230,7 @@ func (s *Service) publishAlbum(ctx context.Context, user, album string) {
 		return
 	}
 	s.Push.Publish(user, "", "userdata.updated", map[string]any{
-		"kind": "album", "id": a.ID, "rating": a.UserRating, "starredAt": a.StarredAt,
+		"kind": "album", "id": a.ID, "rating": a.UserRating,
 		"playCount": a.PlayCount, "lastPlayedAt": a.LastPlayedAt,
 		"lastListenedAt": a.LastListenedAt, "lastStartedAt": a.LastStartedAt,
 	})

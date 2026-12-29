@@ -30,13 +30,28 @@ type liveAnswer struct {
 		Queue struct {
 			ID, Name     string
 			ItemsVersion int64
-			Items        []string
-			AlbumIDs     []*string
-			CurrentIndex int
+			Entries      []queueEntryJSON
+			Playback     *queuePlaybackJSON
 			Version      int64
 			Station      string
 		}
 	}
+}
+
+func (a liveAnswer) songIDs() []string {
+	out := make([]string, len(a.Live.Queue.Entries))
+	for i, en := range a.Live.Queue.Entries {
+		out[i] = en.SongID
+	}
+	return out
+}
+
+func (a liveAnswer) albumIDs() []*string {
+	out := make([]*string, len(a.Live.Queue.Entries))
+	for i, en := range a.Live.Queue.Entries {
+		out[i] = en.AlbumID
+	}
+	return out
 }
 
 func (e *apiEnv) command(body string, status int) liveAnswer {
@@ -66,10 +81,10 @@ func TestAPIConnectContinueListening(t *testing.T) {
 	e := newAPI(t)
 	album := e.albumID("First")
 	a := e.command(`{"action":"load","albumId":"`+album+`","targetHere":true}`, 200)
-	if a.Live.ActivePlayer == nil || len(a.Live.Queue.Items) != 2 {
+	if a.Live.ActivePlayer == nil || len(a.Live.Queue.Entries) != 2 {
 		t.Fatalf("load album %+v", a)
 	}
-	songs := a.Live.Queue.Items
+	songs := a.songIDs()
 	qid := a.Live.Queue.ID
 
 	// Skipping without reporting a play creates no resume point and counts no album play.
@@ -139,30 +154,30 @@ func TestAPIConnectStationRefill(t *testing.T) {
 	e.do("PUT", "/api/v1/albums/"+e.albumID("First")+"/rating", `{"rating":5}`, 200, nil)
 	e.do("PUT", "/api/v1/albums/"+e.albumID("Double")+"/rating", `{"rating":4}`, 200, nil)
 	a := e.command(`{"action":"load","stationId":"liked","targetHere":true}`, 200)
-	if a.Live.Queue.Station != "liked" || len(a.Live.Queue.Items) < 2 {
+	if a.Live.Queue.Station != "liked" || len(a.Live.Queue.Entries) < 2 {
 		t.Fatalf("station start %+v", a)
 	}
-	first := a.Live.Queue.AlbumIDs[0]
+	aids := a.albumIDs()
+	first := aids[0]
 	next := 0
-	for next < len(a.Live.Queue.AlbumIDs) && a.Live.Queue.AlbumIDs[next] != nil && *a.Live.Queue.AlbumIDs[next] == *first {
+	for next < len(aids) && aids[next] != nil && *aids[next] == *first {
 		next++
 	}
-	if next >= len(a.Live.Queue.Items) {
-		t.Fatalf("one album only: %v", a.Live.Queue.AlbumIDs)
+	if next >= len(a.Live.Queue.Entries) {
+		t.Fatalf("one album only: %v", aids)
 	}
-	before := len(a.Live.Queue.Items)
+	before := len(a.Live.Queue.Entries)
 	e.do("PATCH", "/api/v1/live/playback", `{"queueId":"`+a.Live.Queue.ID+`","index":`+itoa(next)+`,"positionMs":0}`, 200, nil)
 	var q struct {
-		Items        []string
-		AlbumIDs     []*string
-		CurrentIndex int
+		Entries  []queueEntryJSON
+		Playback *queuePlaybackJSON
 	}
 	e.do("GET", "/api/v1/queues/"+a.Live.Queue.ID, "", 200, &q)
-	if q.CurrentIndex != 0 || *q.AlbumIDs[0] == *first || len(q.Items) == before-next {
+	if q.Playback == nil || q.Playback.Index != 0 || *q.Entries[0].AlbumID == *first || len(q.Entries) == before-next {
 		t.Fatalf("after refill and prune: %+v (was %d items, next at %d)", q, before, next)
 	}
 	e.command(`{"action":"skipAlbum"}`, 200)
-	e.do("POST", "/api/v1/live/edit", `{"op":"append","songIds":["`+q.Items[0]+`"]}`, 200, nil)
+	e.do("POST", "/api/v1/live/command", `{"action":"edit_insert","at":"end","songIds":["`+q.Entries[0].SongID+`"]}`, 200, nil)
 }
 
 func TestAPIConnectStationDislikeDropsAlbum(t *testing.T) {
@@ -172,25 +187,24 @@ func TestAPIConnectStationDislikeDropsAlbum(t *testing.T) {
 			e.do("PUT", "/api/v1/albums/"+e.albumID("First")+"/rating", `{"rating":5}`, 200, nil)
 			e.do("PUT", "/api/v1/albums/"+e.albumID("Double")+"/rating", `{"rating":4}`, 200, nil)
 			a := e.command(`{"action":"load","stationId":"liked","targetHere":true}`, 200)
-			first := *a.Live.Queue.AlbumIDs[0]
-			if a.Live.Queue.AlbumIDs[1] == nil || *a.Live.Queue.AlbumIDs[1] != first {
-				t.Fatalf("first album has one track: %v", a.Live.Queue.AlbumIDs)
+			aids := a.albumIDs()
+			first := *aids[0]
+			if aids[1] == nil || *aids[1] != first {
+				t.Fatalf("first album has one track: %v", aids)
 			}
 			e.do("PATCH", "/api/v1/live/playback", `{"queueId":"`+a.Live.Queue.ID+`","index":1,"positionMs":100}`, 200, nil)
 			e.command(`{"action":"`+action+`"}`, 200)
 			var q struct {
-				Items        []string
-				AlbumIDs     []*string
-				CurrentIndex int
-				PositionMs   int64
+				Entries  []queueEntryJSON
+				Playback *queuePlaybackJSON
 			}
 			e.do("GET", "/api/v1/queues/"+a.Live.Queue.ID, "", 200, &q)
-			for i, al := range q.AlbumIDs {
-				if al != nil && *al == first {
+			for i, en := range q.Entries {
+				if en.AlbumID != nil && *en.AlbumID == first {
 					t.Fatalf("item %d of the dropped album stayed: %+v", i, q)
 				}
 			}
-			if q.CurrentIndex != 0 || len(q.Items) == 0 || q.PositionMs != 0 {
+			if q.Playback == nil || q.Playback.Index != 0 || len(q.Entries) == 0 || q.Playback.PositionMs != 0 {
 				t.Fatalf("after %s: %+v", action, q)
 			}
 		})
@@ -223,7 +237,7 @@ func TestAPIConnectArtistSaveRating(t *testing.T) {
 		t.Fatalf("%+v", problem)
 	}
 	a := e.command(`{"action":"load","artistId":"`+alpha+`","order":"discography","shuffle":true}`, 200)
-	if len(a.Live.Queue.Items) != 2 {
+	if len(a.Live.Queue.Entries) != 2 {
 		t.Fatalf("artist load %+v", a.Live.Queue)
 	}
 	var pl struct {
@@ -233,13 +247,6 @@ func TestAPIConnectArtistSaveRating(t *testing.T) {
 	e.do("POST", "/api/v1/live/save-as-playlist", `{"name":"From the queue"}`, 201, &pl)
 	if pl.Name != "From the queue" || len(pl.SongIDs) != 2 {
 		t.Fatalf("playlist %+v", pl)
-	}
-	var first, again struct{ ID string }
-	for _, out := range []any{&first, &again} {
-		e.do("POST", "/api/v1/live/save-as-playlist", `{"name":"Once"}`, 201, out, "Idempotency-Key", "save-1")
-	}
-	if first.ID == "" || first.ID != again.ID {
-		t.Fatalf("saved twice: %q %q", first.ID, again.ID)
 	}
 
 	mac := e.device(srv.URL, "22222222-0000-4000-8000-000000000002", "Mac")
@@ -466,11 +473,11 @@ func TestWebFinishedLiveQueue(t *testing.T) {
 	}
 	ev.nextWhere("live.updated", func(m map[string]any) bool { return holderOf(m) == phone.id })
 	var q struct {
-		CurrentIndex int
-		Finished     bool
+		Playback *queuePlaybackJSON
+		Finished bool
 	}
 	e.do("GET", "/api/v1/queues/"+qid, "", 200, &q)
-	if q.CurrentIndex != 0 || q.Finished {
+	if q.Playback == nil || q.Playback.Index != 0 || q.Finished {
 		t.Fatalf("after Play again: %+v", q)
 	}
 }
@@ -533,7 +540,7 @@ func TestEndOfQueueSwitch(t *testing.T) {
 		res := phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","albumId":"`+album+`","targetHere":true}`)
 		q := res["live"].(map[string]any)["queue"].(map[string]any)
 		qid := q["id"].(string)
-		n := len(q["items"].([]any))
+		n := len(q["entries"].([]any))
 		phone.must(200, "PATCH", "/api/v1/live/playback", `{"queueId":"`+qid+`","index":`+itoa(n-1)+`,"positionMs":0}`)
 		phone.must(200, "PATCH", "/api/v1/live/playback", `{"queueId":"`+qid+`","positionMs":500,"finished":true}`)
 		return qid, n
@@ -553,7 +560,7 @@ func TestEndOfQueueSwitch(t *testing.T) {
 	}
 	var album1 map[string]any
 	e.do("GET", "/api/v1/queues/"+qid, "", 200, &album1)
-	if len(album1["items"].([]any)) != n || album1["finished"] != true {
+	if len(album1["entries"].([]any)) != n || album1["finished"] != true {
 		t.Fatalf("the album queue changed: %v", album1)
 	}
 

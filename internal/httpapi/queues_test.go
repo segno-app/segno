@@ -304,10 +304,10 @@ func TestEditInsertGuard(t *testing.T) {
 	defer srv.Close()
 	mac := e.device(srv.URL, "22222222-0000-4000-8000-000000000002", "Mac")
 	mac.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(songs)+`,"targetHere":true}`)
-	if st, _, body := mac.call("POST", "/api/v1/live/edit", `{"op":"remove","from":0,"songIds":["so_nope"]}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
-		t.Fatalf("remove guard: %d %v", st, body)
+	if st, _, body := mac.call("POST", "/api/v1/live/command", `{"action":"edit_remove","entryId":"ent_nope"}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
+		t.Fatalf("remove unknown entryId: %d %v", st, body)
 	}
-	if st, _, body := mac.call("POST", "/api/v1/live/edit", `{"op":"insert","at":0,"songId":"","songIds":["so_nope"]}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
-		t.Fatalf("insert guard \"\": %d %v", st, body)
+	if st, _, body := mac.call("POST", "/api/v1/live/command", `{"action":"edit_insert","afterEntryId":"ent_nope","songIds":["`+ids[0]+`"]}`); st != 409 || body["code"] != "index_mismatch" || body["current"] == nil {
+		t.Fatalf("insert unknown afterEntryId: %d %v", st, body)
 	}
 }

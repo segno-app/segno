@@ -250,7 +250,7 @@ var ErrLastAdmin = errors.New("the last admin cannot be deleted")
 
 // userTables are the tables that hold a user's own state by user_id; DeleteUser empties them for the user.
 var userTables = []string{"user_songs", "user_albums", "user_artists", "plays", "queues", "live_state", "resume_points",
-	"resume_log", "autodj_dislikes", "autodj_served", "user_settings", "idempotency"}
+	"resume_log", "autodj_dislikes", "autodj_served", "user_settings"}
 
 // DeleteUser removes the user named name with everything that is theirs (BP-AUTH-11): devices and tokens, user data,
 // plays, queues, live state, resume points, Auto-DJ state and settings. Own playlists lose their songs and become
