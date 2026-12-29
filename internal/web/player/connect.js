@@ -9,6 +9,9 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID()
       return (c === 'x' ? r : (r & 3) | 8).toString(16)
     }))
 
+const PLAY_THRESHOLD_MS = 60000
+const PLAY_DELTA_SLACK_MS = 2000
+
 const storeGet = (key) => { try { return JSON.parse(localStorage.getItem(key) || '[]') } catch { return [] } }
 const storeSet = (key, val) => { try { localStorage.setItem(key, JSON.stringify(val)) } catch {} }
 
@@ -25,6 +28,7 @@ export class Connect {
     this.index = 0
     this.playingEntryId = ''
     this.playInstanceId = ''
+    this.playProgress = null
     this.seenPlayIds = new Set()
     this.loaded = null
     this.songs = new Map()
@@ -285,6 +289,7 @@ export class Connect {
 
   applyControl(ctrl) {
     if (!this.here || !this.entries.length) return
+    this.samplePlayProgress()
     switch (ctrl.action) {
       case 'next': {
         const i = this.index + 1 < this.entries.length ? this.index + 1 : (this.queue.repeat === 'all' ? 0 : -1)
@@ -299,6 +304,7 @@ export class Connect {
       }
       case 'seek':
         this.engine.seek(ctrl.positionMs)
+        this.syncPlayProgress(this.playInstanceId, ctrl.positionMs)
         this.patchPlayback(false, ctrl.positionMs)
         this.emit('change')
         break
@@ -335,6 +341,7 @@ export class Connect {
     if (!song) return this.unplayable()
     this.engine.load(song, positionMs, this.gain(index))
     this.loaded = { queueId: this.queue.id, entryId: entry.entryId, songId: entry.songId, playInstanceId: this.playInstanceId }
+    this.syncPlayProgress(this.playInstanceId, positionMs)
     this.emit('change')
     try {
       await this.engine.play()
@@ -362,7 +369,9 @@ export class Connect {
     if (!this.here || !this.loaded) return
     const done = this.loaded
     this.loaded = null
-    if (done.playInstanceId) {
+    const alreadyRecorded = this.playProgress?.playInstanceId === done.playInstanceId && this.playProgress.recorded
+    if (done.playInstanceId && !alreadyRecorded) {
+      if (this.playProgress?.playInstanceId === done.playInstanceId) this.playProgress.recorded = true
       this.enqueuePlay({
         playInstanceId: done.playInstanceId,
         songId: done.songId,
@@ -415,9 +424,43 @@ export class Connect {
     }
   }
 
+  syncPlayProgress(playInstanceId, positionMs) {
+    const now = performance.now()
+    if (this.playProgress && this.playProgress.playInstanceId === playInstanceId) {
+      this.playProgress.lastPos = positionMs
+      this.playProgress.lastAt = now
+    } else {
+      this.playProgress = { playInstanceId, heardMs: 0, lastPos: positionMs, lastAt: now, recorded: false }
+    }
+  }
+
+  samplePlayProgress() {
+    if (!this.here || !this.loaded || !this.playProgress) return
+    if (this.playProgress.playInstanceId !== this.loaded.playInstanceId) return
+    const now = performance.now()
+    const pos = this.engine.positionMs
+    if (this.playProgress.lastPos !== null && this.playProgress.lastAt !== null) {
+      const dt = Math.max(0, now - this.playProgress.lastAt)
+      const dp = pos - this.playProgress.lastPos
+      if (dp > 0 && dp <= dt + PLAY_DELTA_SLACK_MS) this.playProgress.heardMs += dp
+    }
+    this.playProgress.lastPos = pos
+    this.playProgress.lastAt = now
+    if (!this.playProgress.recorded && this.playProgress.heardMs >= PLAY_THRESHOLD_MS) {
+      this.playProgress.recorded = true
+      this.enqueuePlay({
+        playInstanceId: this.loaded.playInstanceId,
+        songId: this.loaded.songId,
+        queueId: this.loaded.queueId,
+        playedAt: new Date().toISOString(),
+      })
+    }
+  }
+
   stopLocal() {
     this.active = false
     this.playingEntryId = ''
+    if (this.playProgress) { this.playProgress.lastPos = null; this.playProgress.lastAt = null }
     this.loaded = null
     this.turn++
     this.engine.stop()
@@ -433,6 +476,7 @@ export class Connect {
 
   beat() {
     if (!this.here || !this.loaded) return
+    this.samplePlayProgress()
     if (performance.now() - this.lastWrite >= 30000) this.patchPlayback(false)
   }
 

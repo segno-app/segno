@@ -505,9 +505,19 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	if err != nil {
 		return
 	}
+	// If the play qualified mid-track (e.g. 60 s threshold) while the queue is actively playing finishedSong,
+	// open the resume point at the queue's live cursor instead of jumping ahead to nextSong @ 0:00.
+	targetSong := nextSong
+	targetPos := int64(0)
+	nowMs := s.Now().UnixMilli()
+	recentLive := nowMs-playedAt < 15_000 && playedAt-nowMs < 15_000
+	if r.leased() && r.state == "playing" && r.idx == curIdx && !r.finished && recentLive {
+		targetSong = finishedSong
+		targetPos = r.livePos(ctx, s.St.R, nowMs)
+	}
 	for i, id := range order {
-		if id == nextSong {
-			if p, err := s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true); err == nil && p != nil {
+		if id == targetSong {
+			if p, err := s.putResume(ctx, user, device, album, targetSong, i, targetPos, playedAt, true); err == nil && p != nil {
 				_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, playedAt) })
 			}
 			return

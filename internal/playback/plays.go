@@ -20,7 +20,10 @@ const (
 	MaxPlayAge        = 365 * 24 * time.Hour
 )
 
-var ErrTooManyPlays = errors.New("too many plays")
+var (
+	ErrTooManyPlays = errors.New("too many plays")
+	errPlayConflict = errors.New("play_instance_id already used for another song")
+)
 
 // PlayInput is one completed play uploaded to POST /api/v1/plays.
 type PlayInput struct {
@@ -92,6 +95,10 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 				return err
 			}
 			inserted, album, rowid, err := countPlay(tx, user, device, p.PlayInstanceID, p.SongID, p.QueueID, at.UnixMilli(), max(dur, 0))
+			if errors.Is(err, errPlayConflict) {
+				// Reusing an existing playInstanceId for a different song is rejected (omitted from accepted).
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -183,6 +190,10 @@ func countPlay(tx *store.Tx, user, device, playID, song, queue string, at, playe
 		return false, "", 0, err
 	}
 	if n, _ := r.RowsAffected(); n == 0 {
+		var existingSong string
+		if qerr := tx.QueryRow("SELECT song_id FROM plays WHERE user_id = ? AND play_id = ?", user, playID).Scan(&existingSong); qerr == nil && existingSong != song {
+			return false, "", 0, errPlayConflict
+		}
 		return false, "", 0, nil
 	}
 	rowid, err := r.LastInsertId()

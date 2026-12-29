@@ -571,7 +571,8 @@ func TestContinueListeningPauseAndOfflineOrdering(t *testing.T) {
 	entries := *q.Entries
 	s1, s2, s3 := entries[0].SongID, entries[1].SongID, entries[2].SongID
 
-	// Complete track 1 -> opens Continue Listening bookmark at track 2, pos 0.
+	// Hear 60 s of track 1 -> opens Continue Listening bookmark at track 1's live position (60 s).
+	e.advance(60 * time.Second)
 	t1 := e.now
 	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
 		PlayInstanceID: q.Playback.PlayInstanceID, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(t1.UnixMilli()),
@@ -579,23 +580,27 @@ func TestContinueListeningPauseAndOfflineOrdering(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
-	if err != nil || rp.SongID != s2 || rp.PositionMs != 0 {
-		t.Fatalf("resume after track 1: %v %+v", err, rp)
+	if err != nil || rp.SongID != s1 || rp.PositionMs != 60_000 {
+		t.Fatalf("resume after 60s of track 1: %v %+v", err, rp)
 	}
 
-	// Advance to track 2, play 90 s, and pause -> bookmark must update to track 2 @ 90 s!
-	e.advance(time.Minute)
+	// Advance to track 2 -> bookmark moves to track 2 @ 0, then play 45 s and pause -> track 2 @ 45 s!
+	e.advance(5 * time.Second)
 	pi2 := "pi-track-2"
 	e.patch("phone", PlaybackPatch{
 		QueueID: q.ID, EntryID: &entries[1].EntryID, SongID: &s2, Index: ptr(1),
 		PositionMs: 0, PlayInstanceID: &pi2,
 	})
-	e.advance(90 * time.Second)
+	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 0 {
+		t.Fatalf("resume after advancing to track 2: %v %+v", err, rp)
+	}
+	e.advance(45 * time.Second)
 	e.cmd("phone", CommandInput{Action: "pause"})
 
 	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
-	if err != nil || rp.SongID != s2 || rp.PositionMs != 90_000 {
-		t.Fatalf("resume after pause: %v %+v (want %s @ 90000)", err, rp, s2)
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 45_000 {
+		t.Fatalf("resume after pause: %v %+v (want %s @ 45000)", err, rp, s2)
 	}
 
 	// Uploading an OLDER offline completion from before the pause must NOT regress or delete the bookmark!
@@ -606,7 +611,7 @@ func TestContinueListeningPauseAndOfflineOrdering(t *testing.T) {
 		t.Fatal(err)
 	}
 	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
-	if err != nil || rp.SongID != s2 || rp.PositionMs != 90_000 {
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 45_000 {
 		t.Fatalf("older offline upload regressed resume: %v %+v", err, rp)
 	}
 }
@@ -893,5 +898,53 @@ func TestAbsorbedFinalTrackDoesNotReopenBookmark(t *testing.T) {
 	}
 	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("absorbed track 3 must NOT reopen Continue Listening bookmark, got %+v (err=%v)", rp, err)
+	}
+}
+
+func TestUnbundledMidTrackPlayAndSwitchPreservesResumePosition(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Start al_1 at track 1, play 60 s, submit play at 60 s while still listening to track 1.
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	s1 := (*q.Entries)[0].SongID
+	e.advance(60 * time.Second)
+	res, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: "pi-mid-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}})
+	if err != nil || len(res.Accepted) != 1 {
+		t.Fatalf("upload 60s play: %v %+v", err, res)
+	}
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s1 || rp.PositionMs != 60_000 {
+		t.Fatalf("expected live mid-track resume at %s@60000, got err=%v %+v", s1, err, rp)
+	}
+
+	// Keep playing to 2:00, then switch to another album WITHOUT pausing first -> resume must save 120_000!
+	e.advance(60 * time.Second)
+	e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_2", TargetHere: true})
+	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s1 || rp.PositionMs != 120_000 {
+		t.Fatalf("switching away mid-track must preserve 120000 on %s, got err=%v %+v", s1, err, rp)
+	}
+
+	// Reusing the same playInstanceId for a DIFFERENT song is rejected (omitted from accepted).
+	s2 := (*q.Entries)[1].SongID
+	conflictRes, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: "pi-mid-1", SongID: s2, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(conflictRes.Accepted) != 0 {
+		t.Fatalf("reusing playInstanceId for another song must not be accepted: %+v", conflictRes)
+	}
+	// Repeating the same (playInstanceId, songId) remains idempotently accepted.
+	dupRes, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: "pi-mid-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}})
+	if err != nil || len(dupRes.Accepted) != 1 {
+		t.Fatalf("idempotent duplicate must be accepted: %v %+v", err, dupRes)
 	}
 }

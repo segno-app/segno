@@ -33,9 +33,12 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		return nil, &ErrBadParam{"queueId", "required"}
 	}
 	var ack *PlaybackAck
-	var trackChanged, finishedNow bool
+	var trackChanged, seeked, finishedNow bool
 	var stationQueueID string
 	var finishedRow *row
+	var resumeQueueID string
+	var resumeIdx int
+	var resumePos, resumeAt int64
 
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := load(ctx, tx, user, in.QueueID)
@@ -83,7 +86,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		if posDelta < 0 {
 			posDelta = -posDelta
 		}
-		seeked := !trackChanged && posDelta > 2500
+		seeked = !trackChanged && posDelta > 2500
 		finishedNow = in.Finished && !r.finished
 
 		var rev int64
@@ -128,6 +131,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			if trackChanged && r.stationID() != "" {
 				stationQueueID = r.id
 			}
+			resumeQueueID, resumeIdx, resumePos, resumeAt = r.id, r.idx, r.pos, now
 		} else {
 			if err := save(tx, r, read); err != nil {
 				return err
@@ -145,6 +149,9 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		return nil, err
 	}
 	bg := context.WithoutCancel(ctx)
+	if resumeQueueID != "" {
+		s.savePauseResume(bg, user, device, resumeQueueID, resumeIdx, resumePos, resumeAt)
+	}
 	if trackChanged && stationQueueID != "" {
 		s.refill(bg, user, device, stationQueueID)
 	}
