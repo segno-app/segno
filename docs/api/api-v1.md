@@ -1138,7 +1138,7 @@ playback/state updates unless the queue's entry list changed.
     "entries": [{ "entryId": "e_1", "songId": "so_1", "albumId": "al_1", "durationMs": 562000 }],
     "itemsOmitted": false,
     "playback": { "entryId": "e_1", "songId": "so_1", "index": 0, "positionMs": 61000, "playInstanceId": "93fffb40-…" },
-    "itemCount": 2,
+    "itemCount": 1,
     "positionAt": "2026-11-23T17:40:00.000Z", "positionMsAt": 64200,
     "state": "playing", "version": 7,
     "now": {
@@ -1192,8 +1192,8 @@ Position-only heartbeats do not bump `liveRevision` and do not broadcast `live.u
 - **Heartbeat and TTL:** while playing, the active player sends `PATCH /api/v1/live/playback` every 30 s
   (`connect.heartbeatMs`). After 70 s (`connect.activeTtlMs`) without a write, Segno pauses the live queue at its
   extrapolated position, clears `activePlayer`, bumps `liveRevision`, and broadcasts `live.updated`.
-- **Pause, quit and sign-out:** pausing (`PATCH /api/v1/live/playback { state: "paused" }` or `POST /live/command {
-  action: "pause" }`), stopping (`finished: true` / `release: true`), closing the push socket with `4000` ("quit"), or
+- **Pause, quit and sign-out:** pausing (`POST /api/v1/live/command { action: "pause" }`), stopping (`PATCH
+  /api/v1/live/playback { finished: true }` or `{ release: true }`), closing the push socket with `4000` ("quit"), or
   signing out clears `activePlayer` immediately.
 
 #### 7.9.5 Commands: `POST /api/v1/live/command`

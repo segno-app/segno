@@ -340,10 +340,14 @@ function queueRows(list) {
   const menuFor = (el, song) => () => {
     const places = picks.meant(el)
     const targetIds = entryIdsOf(places)
+    const playTargetId = entries[el.span?.[0] ?? places[0]]?.entryId
     const now = connect.currentIndex
     const moveTargetIds = entryIdsOf(places.filter((i) => i !== now)) // the song that plays stays where it is
     return [
-      { label: 'Play', icon: 'play', act: el.act },
+      { label: 'Play', icon: 'play', act: () => {
+        const idx = playTargetId ? entries.findIndex((e) => e.entryId === playTargetId) : -1
+        if (idx >= 0) return connect.jump(idx)
+      } },
       { label: 'Play Next', act: () => {
         const playingId = entries[connect.currentIndex]?.entryId
         const ids = moveTargetIds.filter((eid) => eid !== playingId)
