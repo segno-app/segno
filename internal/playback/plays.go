@@ -153,13 +153,8 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			}
 			completedAt[a] = g.at
 			gains = append(gains, g)
-			// BP-CONN-28(1,7): an album play moves an existing live start (or a live completing visit),
-			// while pure offline uploads do not establish a new lastStartedAt.
-			var hasStart bool
-			if qerr := tx.QueryRow("SELECT last_started_at IS NOT NULL FROM user_albums WHERE user_id = ? AND album_id = ?", user, a).Scan(&hasStart); qerr != nil && !errors.Is(qerr, sql.ErrNoRows) {
-				return qerr
-			}
-			if liveAlbums[a] || hasStart {
+			// BP-CONN-28(1,7): only a live completing visit moves lastStartedAt; offline uploads never touch it.
+			if liveAlbums[a] {
 				if err := markStarted(tx, user, a, g.at); err != nil {
 					return err
 				}

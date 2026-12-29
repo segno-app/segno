@@ -92,9 +92,9 @@ func (s *Service) deactivate(ctx context.Context, tx *sql.Tx, r *row, now int64,
 	if _, err := bumpLiveRevision(ctx, tx, r.user, now); err != nil {
 		return err
 	}
-	u, qid, song, pos := r.user, r.id, r.currentSong(), r.pos
+	u, qid, song, pi, pos := r.user, r.id, r.currentSong(), r.playInstanceID.String, r.pos
 	ev.then(func(bg context.Context) {
-		s.saveLiveResume(bg, u, prevDev, qid, song, pos, now, pos >= albumStartThresholdMs)
+		s.saveLiveResume(bg, u, prevDev, qid, song, pi, pos, now, pos >= albumStartThresholdMs)
 	})
 	ev.live(r.user, false)
 	return nil
@@ -119,9 +119,9 @@ func (s *Service) activate(ctx context.Context, tx *sql.Tx, r *row, device, acti
 		if err := save(tx, o, read); err != nil {
 			return err
 		}
-		u, qid, song, pos := o.user, o.id, o.currentSong(), o.pos
+		u, qid, song, pi, pos := o.user, o.id, o.currentSong(), o.playInstanceID.String, o.pos
 		ev.then(func(bg context.Context) {
-			s.saveLiveResume(bg, u, prevDev, qid, song, pos, now, pos >= albumStartThresholdMs)
+			s.saveLiveResume(bg, u, prevDev, qid, song, pi, pos, now, pos >= albumStartThresholdMs)
 		})
 	}
 	if activationKind != "transfer" {

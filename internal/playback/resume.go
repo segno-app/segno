@@ -467,10 +467,28 @@ func albumOfSongInQueue(ctx context.Context, db q, items []string, songID string
 	return *album
 }
 
+// attemptCompletedAlbum reports whether playInstanceID was already recorded in plays at or before the
+// album's latest completed pass (last_listened_at), so continuing playback of the completing track does
+// not reopen Continue Listening or advance lastStartedAt.
+func (s *Service) attemptCompletedAlbum(ctx context.Context, user, album, playInstanceID string) bool {
+	if playInstanceID == "" {
+		return false
+	}
+	var playedAt, lastListened int64
+	if err := s.St.R.QueryRowContext(ctx,
+		"SELECT p.played_at, coalesce(ua.last_listened_at, 0) FROM plays p "+
+			"LEFT JOIN user_albums ua ON ua.user_id = p.user_id AND ua.album_id = ? "+
+			"WHERE p.user_id = ? AND p.play_id = ?",
+		album, user, playInstanceID).Scan(&playedAt, &lastListened); err != nil {
+		return false
+	}
+	return lastListened > 0 && playedAt <= lastListened
+}
+
 // saveLiveResume updates (or opens when create is true) a whole-album resume point for songID in queueID.
-// When create is true (live playback reaching >= 30 s per BP-CONN-28), it also moves lastStartedAt and
-// publishes album userdata.updated (BP-CONN-30).
-func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, songID string, pos, at int64, create bool) {
+// When create is true (live playback reaching >= 30 s per BP-CONN-28), it also moves lastStartedAt on a new
+// start or song transition and publishes album userdata.updated (BP-CONN-30).
+func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, songID, playInstanceID string, pos, at int64, create bool) {
 	if s.Cat == nil || queueID == "" || songID == "" {
 		return
 	}
@@ -482,9 +500,17 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	if album == "" {
 		return
 	}
-	if create && isPassTailSong(ctx, s.St.R, user, album, songID, at) {
+	if create && (isPassTailSong(ctx, s.St.R, user, album, songID, at) || s.attemptCompletedAlbum(ctx, user, album, playInstanceID)) {
 		create = false
 	}
+	var prevSong string
+	_ = s.St.R.QueryRowContext(ctx,
+		"SELECT song_id FROM resume_points WHERE user_id = ? AND kind = 'album' AND target_id = ?",
+		user, album).Scan(&prevSong)
+	var hasStart bool
+	_ = s.St.R.QueryRowContext(ctx,
+		"SELECT last_started_at IS NOT NULL FROM user_albums WHERE user_id = ? AND album_id = ?",
+		user, album).Scan(&hasStart)
 	_, order, err := s.albumOrder(ctx, user, album, true)
 	if err != nil {
 		return
@@ -492,7 +518,7 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	for i, id := range order {
 		if id == songID {
 			p, err := s.putResume(ctx, user, device, album, songID, i, pos, at, create)
-			if err == nil && p != nil && create {
+			if err == nil && p != nil && create && (!hasStart || prevSong != songID) {
 				_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, at) })
 				s.publishAlbum(ctx, user, album)
 			}

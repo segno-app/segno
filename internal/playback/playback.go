@@ -36,7 +36,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 	var trackChanged, seeked, finishedNow bool
 	var stationQueueID string
 	var finishedRow *row
-	var resumeQueueID, resumeSong string
+	var resumeQueueID, resumeSong, resumePI string
 	var resumePos, resumeAt int64
 	var resumeCreate bool
 	var departedQueue, departedSong, departedPI, departedNewSong string
@@ -140,14 +140,14 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			if trackChanged && oldSong != "" && oldSong != r.currentSong() {
 				departedQueue, departedSong, departedPI, departedNewSong, departedIdx, departedAt = r.id, oldSong, oldPI, r.currentSong(), oldIdx, now
 			}
-			resumeQueueID, resumeSong, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.pos, now, r.pos >= albumStartThresholdMs
+			resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.playInstanceID.String, r.pos, now, !seeked && r.pos >= albumStartThresholdMs
 		} else {
 			if err := save(tx, r, read); err != nil {
 				return err
 			}
 			rev = getLiveState(ctx, tx, user).liveRevision
 			if r.pos >= albumStartThresholdMs {
-				resumeQueueID, resumeSong, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.pos, now, true
+				resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.playInstanceID.String, r.pos, now, true
 			}
 		}
 		ack = &PlaybackAck{
@@ -165,7 +165,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		s.reconcileDepartedAlbum(bg, user, device, departedQueue, departedSong, departedPI, departedNewSong, departedIdx, departedFinished, departedAt)
 	}
 	if resumeQueueID != "" {
-		s.saveLiveResume(bg, user, device, resumeQueueID, resumeSong, resumePos, resumeAt, resumeCreate)
+		s.saveLiveResume(bg, user, device, resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate)
 	}
 	if trackChanged && stationQueueID != "" {
 		s.refill(bg, user, device, stationQueueID)

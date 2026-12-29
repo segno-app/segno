@@ -201,7 +201,7 @@ func (s *Service) cmdPlay(ctx context.Context, user, device string, in CommandIn
 
 func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandResponse, int, error) {
 	var resp *CommandResponse
-	var pausedQueue, pausedSong string
+	var pausedQueue, pausedSong, pausedPI string
 	var pausedPos, pausedAt int64
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
@@ -223,11 +223,11 @@ func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandRe
 		}
 		ev.live(user, false)
 		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, false)}
-		pausedQueue, pausedSong, pausedPos, pausedAt = r.id, r.currentSong(), r.pos, now
+		pausedQueue, pausedSong, pausedPI, pausedPos, pausedAt = r.id, r.currentSong(), r.playInstanceID.String, r.pos, now
 		return nil
 	})
 	if err == nil && pausedQueue != "" {
-		s.saveLiveResume(context.WithoutCancel(ctx), user, device, pausedQueue, pausedSong, pausedPos, pausedAt, pausedPos >= albumStartThresholdMs)
+		s.saveLiveResume(context.WithoutCancel(ctx), user, device, pausedQueue, pausedSong, pausedPI, pausedPos, pausedAt, pausedPos >= albumStartThresholdMs)
 	}
 	return resp, http.StatusOK, err
 }

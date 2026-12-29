@@ -1111,4 +1111,82 @@ func TestAlbumStartRule30sLiveAndOfflineNoLastStartedAt(t *testing.T) {
 	if got := e.startedAt("albums", "al_2"); got.Valid {
 		t.Fatalf("historical offline upload must not set lastStartedAt, got %d", got.Int64)
 	}
+
+	// (c) Completing al_1 entirely offline (without queueId) must NOT move its existing lastStartedAt (BP-CONN-28(7)).
+	prevStart := e.startedAt("albums", "al_1").Int64
+	e.advance(10 * time.Minute)
+	entries1 := *q.Entries
+	for i, en := range entries1 {
+		if _, err := e.s.UploadPlays(e.ctx, "u_1", "mac", []PlayInput{{
+			PlayInstanceID: "pi-off-done-" + strconv.Itoa(i),
+			SongID:         en.SongID,
+			PlayedAt:       catalog.FormatTime(e.now.Add(time.Duration(i) * time.Minute).UnixMilli()),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := e.startedAt("albums", "al_1").Int64; got != prevStart {
+		t.Fatalf("offline album completion moved lastStartedAt %d -> %d", prevStart, got)
+	}
+}
+
+func TestCompletedAlbumDoesNotReopenOnContinuingHeartbeatAndSeekDoesNotStartAlbum(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// (a) Seeking to 90 s after 5 s on unheard album al_2 must NOT open a bookmark or set lastStartedAt.
+	q2 := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_2", TargetHere: true}).Live.Queue
+	e.advance(5 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q2.ID, Index: ptr(0), PositionMs: 90_000, PlayInstanceID: &q2.Playback.PlayInstanceID,
+	})
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("seek on unheard album opened bookmark: %v %+v", err, rp)
+	}
+	if got := e.startedAt("albums", "al_2"); got.Valid {
+		t.Fatalf("seek on unheard album set lastStartedAt: %d", got.Int64)
+	}
+
+	// (b) Completing a 3-track album straight through and continuing past 90 s on track 3 must NOT reopen Continue Listening.
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	for i, en := range entries {
+		pi := "pi-full-" + strconv.Itoa(i)
+		if i == 0 {
+			pi = q.Playback.PlayInstanceID
+		} else {
+			e.patch("phone", PlaybackPatch{
+				QueueID: q.ID, EntryID: &en.EntryID, SongID: &en.SongID, Index: ptr(i), PositionMs: 0, PlayInstanceID: &pi,
+			})
+		}
+		e.advance(30 * time.Second)
+		e.patch("phone", PlaybackPatch{
+			QueueID: q.ID, EntryID: &en.EntryID, SongID: &en.SongID, Index: ptr(i), PositionMs: 30_000, PlayInstanceID: &pi,
+		})
+		e.advance(30 * time.Second)
+		if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+			PlayInstanceID: pi, SongID: en.SongID, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Album pass completed on track 3 at 60 s -> bookmark deleted.
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected bookmark deleted after album pass, got %v %+v", err, rp)
+	}
+	// Continue listening on track 3 to 90 s heartbeat + pause at 110 s -> must stay completed!
+	pi3 := "pi-full-2"
+	e.advance(30 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[2].EntryID, SongID: &entries[2].SongID, Index: ptr(2), PositionMs: 90_000, PlayInstanceID: &pi3,
+	})
+	e.advance(20 * time.Second)
+	e.cmd("phone", CommandInput{Action: "pause"})
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("continuing heartbeat/pause after album completion reopened bookmark: %v %+v", err, rp)
+	}
+	if p, pt := e.progress("al_1"); p != "finished" || pt != nil {
+		t.Fatalf("expected progress=finished, got %q pt=%+v", p, pt)
+	}
 }
