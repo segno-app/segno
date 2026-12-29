@@ -461,6 +461,14 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	if s.Cat == nil || queueID == "" || album == "" {
 		return
 	}
+	// Never recreate or regress a Continue Listening bookmark from a play older than the album's latest pass.
+	var lastListened int64
+	_ = s.St.R.QueryRowContext(ctx,
+		"SELECT coalesce(last_listened_at, 0) FROM user_albums WHERE user_id = ? AND album_id = ?",
+		user, album).Scan(&lastListened)
+	if lastListened > 0 && playedAt <= lastListened {
+		return
+	}
 	r, err := load(ctx, s.St.R, user, queueID)
 	if err != nil || len(r.items) == 0 {
 		return

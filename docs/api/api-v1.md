@@ -1240,12 +1240,12 @@ Responses:
 | `play` | `target?` | Starts playback. When `activePlayer` is already online and playing, keeps it; when caller can play (or `target: "here"`), caller becomes `activePlayer` (`activationKind: "play"`); a non-player (`canPlay: false`) activates the last online playable device or returns `409 no_player`. Empty queue: `400 empty_queue`. |
 | `pause` | | Pauses the live queue at its extrapolated position and clears `activePlayer`. Always `200 { live }`. |
 | `transfer` | `toDeviceId` | Immediately sets `toDeviceId` as `activePlayer` (`activationKind: "transfer"`) at the extrapolated position. Returns `400 cannot_play` if `toDeviceId` has `canPlay: false`, `409 device_offline` if not online (unless transferring to self). Always `200 { live }`. |
-| `claim` | `queueId?`, `entries?`, `index?`, `positionMs?`, `state?` | Offline-to-online claim: lets a playable device adopt the live queue (or upload its offline queue) and become `activePlayer`. Always `200 { live }`. |
+| `claim` | `queueId?`, `entryId?`, `songId?`, `positionMs?`, `playInstanceId?` | Offline-to-online claim: adopts the existing queue's cursor/position/play identity when the claimed queue and entry/song still exist (otherwise keeps the fallback live queue's cursor) and sets the caller as `activePlayer`. Always `200 { live }` (full `entries[]` when the live queue changed). |
 | `next`, `previous` | | When an online `activePlayer` is playing (and is not the caller, or is a remote controller), forwards `queue.control` and returns `202 { sent: true, liveRevision }`. Otherwise Segno advances/rewinds the live queue directly (`200 { live }`). `next` at the end with repeat `off`: `400 end_of_queue`. |
 | `seek` | `positionMs` | Same routing as `next`: `202` `queue.control` to online `activePlayer`, else applied directly (`200 { live }`). |
 | `jump` | `index` or `entryId`, `songId?`, `positionMs?` | Same routing as `next`; `songId` mismatch at `index` returns `409 index_mismatch` with `current`. |
 | `load` | one of `albumId`, `playlistId`, `artistId`, `songIds`, `stationId`; with `artistId`: `order` (`discography` \| `newest` \| `best`) and `shuffle?`; `index?`, `positionMs?`, `name?`, `target?` | Reuses a plain matching album/playlist queue, continues a station's DJ queue (§10.1), or creates a new queue and makes it live, activating the target player (`200 { live }`). Empty source: `400 empty_queue`; unknown artist: `404 not_found`. |
-| `new` / `new_queue` | `name?` | Creates an empty live queue and clears `activePlayer` (`200 { live }`). |
+| `new` / `new_queue` | `name?`, `songIds?`, `targetHere?` | Creates a new live queue: empty (clearing `activePlayer`) when `songIds` is omitted/empty, or populated and activated like `load` when `songIds` is provided (`200 { live }`). |
 | `clear` | | Empties the current live queue and clears `activePlayer` (`200 { live }`). |
 | `switch` | `queueId`, `index?`, `positionMs?`, `target?` | Switches the live queue to `queueId` and activates the target player (`200 { live }`). Switching to an empty queue clears `activePlayer`. |
 | `skipAlbum` | | Live DJ queue only (else `400 not_station`): drops the current album, advances to the next album at 0:00, records `skipped`, and appends a fresh album (`200 { live }`). |
@@ -1638,37 +1638,41 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
 
 #### 7.9.16 Client recipe
 
-1. **Connect** to `/events`. The first `live.updated` after `hello` is the whole view. Render only from `live.updated`
-   (plus `userdata.updated`). Progress from `queue.positionMsAt` at `serverTime`. Label Play from `playTarget`.
-2. **Play**: `live/command {play}`; in the car `{play, target: "here"}`.
-3. **Pause, next, previous, seek, jump**: as holder, act locally and write it (the paused write ends the lease, §7.9.4).
-   Else, also while you are the last player and paused, send the command.
-4. **Play something** (album, playlist, artist, songs, station): `live/command {load, …}` (`target: "here"` in the car).
-   Artist menu: `{load, artistId, order, shuffle?}`. **Shuffle / repeat buttons**: `{shuffle, on}`, `{repeat, mode}`.
-   **Save as playlist**: `live/save-as-playlist {name}`. **Clear / New Queue**: `live/command {new}`.
-5. **Edit**: `live/edit`, with `songId(s)` guards.
-6. **Output menu**: `live/transfer {toDeviceId}`, yourself included. **Queues list**: `live/command {switch, queueId}`.
-   **DJ controls**: `skipAlbum`, `dislike`.
-7. **Every `202`**: `play_here` → play now with `lease.leaseId`. `sent` → wait for `live.updated`. `applied` → nothing.
-8. **As target**: carry out `queue.command` (§7.9.8), adopt `lease` when given, send `Segno-Command` on the write.
-9. **As holder**: renew while playing. After a pause you hold no lease: resume through `live/command {play}`, which
-   gives a fresh one. `release` only at the end, on quit or on sign-out. On quit, close the push connection with `4000`
-   "quit" (a holder releases first); never use `4000` for a reconnect or when going to the background. On `queue.command
-   stop`, stop at once, if its `leaseId` is one you hold (or null). Segno sends no `stop` when your lease expires: after
-   a short outage keep playing and send the next heartbeat with the old `leaseId`; on `409 lease_lost` stop.
-10. **Never** create a queue, write items, lease, or start playback by yourself on launch or when coming to the front.
+1. **Connect** to `/events`. On `hello`, read `GET /live` (or the initial `live.updated`) for the full view, and ignore
+   any subsequent `live.updated` whose `liveRevision` is older than the highest applied revision. Advance progress
+   locally from `queue.positionMsAt` while `queue.state == "playing"` and `activePlayer != null`.
+2. **Play / Pause**: `POST /api/v1/live/command { "action": "play" }` (`targetHere: true` to force playback on this
+   device) and `{ "action": "pause" }`.
+3. **Next, previous, seek, jump**: as `activePlayer`, act locally and report via `PATCH /api/v1/live/playback`; as a
+   remote controller, send `POST /api/v1/live/command` (`202 { sent: true, liveRevision }` forwards `queue.control` to
+   the online `activePlayer`, or `200 { live }` applies directly when paused/stopped).
+4. **Play something** (album, playlist, artist, songs, station): `POST /api/v1/live/command { "action": "load", … }`.
+   **Shuffle / repeat**: `{ "action": "set_shuffle", "enabled": bool }`, `{ "action": "set_repeat", "mode": "off" | "all" | "one" }`.
+   **Save as playlist**: `POST /api/v1/live/save-as-playlist { "name": "…" }`. **Clear / New Queue**: `{ "action": "clear" }` / `{ "action": "new_queue" }`.
+5. **Edit**: `POST /api/v1/live/command` (`edit_insert`, `edit_remove`, `edit_move` with `entryId` / `baseItemsVersion`)
+   or `POST /api/v1/live/edit` (with optional `songId`/`songIds` guards).
+6. **Output menu**: `POST /api/v1/live/command { "action": "transfer", "toDeviceId": "…" }` (yourself included).
+   **Queues list**: `{ "action": "switch", "queueId": "…" }`. **DJ controls**: `skipAlbum`, `dislike`.
+7. **Becoming / leaving `activePlayer`**: every `200 { live }` and `live.updated` is authoritative. When
+   `activePlayer.deviceId == self` and `queue.state == "playing"`, play `queue.playback` (fetching `GET /live` or
+   `GET /queues/{id}` if `itemsOmitted` and `itemsVersion` advanced). When `activePlayer` changes away from `self` or
+   becomes `null`, stop local audio immediately.
+8. **As `activePlayer`**: apply incoming `queue.control` frames locally and report state via `PATCH /api/v1/live/playback`;
+   send heartbeats every `connect.heartbeatMs` (30 s). On `409 not_active`, stop local playback. Submit completed songs
+   at song end via `POST /api/v1/plays` tagged with `playback.playInstanceId`. On app quit, pause (if active) and close
+   the push socket with `4000` ("quit").
+9. **Offline claim**: on reconnect after offline playback, flush pending `POST /api/v1/plays` and optionally send
+   `POST /api/v1/live/command { "action": "claim", "queueId": "…", "entryId": "…", "positionMs": …, "playInstanceId": "…" }`.
+10. **Never** create a queue, write items, or start playback unsolicited on launch or foreground resume.
 
 **Who does what**
 
 | Case | Play | Pause | next / seek / jump | load / station / switch |
 |---|---|---|---|---|
-| holder online, playing | holder (`sent`) | holder pauses, its lease ends | holder | Segno writes; holder plays (`sent`) |
-| last player online, paused < window (no lease) | it resumes (`sent`, fresh lease) | nothing | Segno writes (`applied`) | Segno writes; it plays (`sent`) |
-| last player paused ≥ window, or offline | presser (`play_here`) | holder offline: Segno writes paused | Segno writes | Segno writes; presser plays (`play_here`) |
-| nobody ever played | presser (`play_here`) | nothing | Segno writes | Segno writes; presser plays |
-| `target: "here"` (car) | presser (`play_here`); any holder gets `stop` | — | — | presser plays |
-| caller is the holder, playing | `play_here` (same lease) | local, its lease ends | local | Segno writes; `play_here` |
-| caller is the last player, paused | `play_here` (fresh lease) | nothing | Segno writes (`applied`) | Segno writes; `play_here` |
+| `activePlayer` online, playing | keeps `activePlayer` (`200 { live }`) | clears `activePlayer`, pauses (`200 { live }`) | forwards `queue.control` (`202`) | updates live queue, keeps `activePlayer` (`200 { live }`) |
+| Paused / stopped (`activePlayer == null`), playable caller | caller becomes `activePlayer` (`200 { live }`) | stays paused (`200 { live }`) | Segno updates queue (`200 { live }`) | updates live queue, caller becomes `activePlayer` (`200 { live }`) |
+| `targetHere: true` on playable caller | caller becomes `activePlayer` (`200 { live }`) | — | — | updates live queue, caller becomes `activePlayer` (`200 { live }`) |
+| Non-player caller (`canPlay: false`, e.g. web remote) | activates last online playable device (`200 { live }`) or `409 no_player` | clears `activePlayer`, pauses (`200 { live }`) | `202` to `activePlayer`, else Segno updates (`200`) | activates last online playable device (`200 { live }`) or `409 no_player` |
 
 #### 7.9.17 Device info on every request
 
@@ -1808,7 +1812,8 @@ play; a track repeated twice produces two plays with distinct `playInstanceId`s.
 
 - Up to `limits.playsPerUpload` (1000) plays are processed per request; if a client submits more than 1000 plays in a
   single batch, the server processes the first 1000 and returns their IDs in `accepted` so large offline outboxes drain
-  incrementally without deadlocking.
+  incrementally. Requests remain subject to the 2 MiB HTTP body limit (§14), so host adapters SHOULD chunk outboxes
+  larger than 1000 plays before sending.
 
 ### 9.3 History
 

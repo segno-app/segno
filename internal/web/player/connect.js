@@ -25,6 +25,7 @@ export class Connect {
     this.index = 0
     this.playingEntryId = ''
     this.playInstanceId = ''
+    this.loaded = null
     this.songs = new Map()
     this.turn = 0
     this.failures = 0
@@ -175,6 +176,7 @@ export class Connect {
     // Capture previous playback identity BEFORE overwriting this.queue / this.entries.
     const prevQueueId = this.queue?.id || ''
     const prevEntryId = this.playingEntryId
+    const prevPlayInstanceId = this.playInstanceId
     const wasHere = this.here
 
     const q = live.queue
@@ -210,7 +212,8 @@ export class Connect {
       const pb = q.playback
       if (wasHere && prevQueueId === q.id) {
         const relocated = prevEntryId ? this.entries.findIndex((e) => e.entryId === prevEntryId) : -1
-        if (relocated < 0 || (this.pendingPatches === 0 && pb.entryId && pb.entryId !== prevEntryId)) {
+        const cursorChanged = pb.entryId && (pb.entryId !== prevEntryId || (pb.playInstanceId && pb.playInstanceId !== prevPlayInstanceId))
+        if (relocated < 0 || (this.pendingPatches === 0 && cursorChanged)) {
           this.playIndex(pb.index, pb.positionMs, pb.playInstanceId)
         } else {
           this.index = relocated
@@ -310,6 +313,8 @@ export class Connect {
     const turn = ++this.turn
     const entry = this.entries[index]
     if (!entry) return
+    this.engine.stop()
+    this.loaded = null
     this.index = index
     this.playingEntryId = entry.entryId
     this.playInstanceId = playInstanceId || uuid()
@@ -324,6 +329,7 @@ export class Connect {
     const song = this.songs.get(entry.songId)
     if (!song) return this.unplayable()
     this.engine.load(song, positionMs, this.gain(index))
+    this.loaded = { queueId: this.queue.id, entryId: entry.entryId, songId: entry.songId, playInstanceId: this.playInstanceId }
     this.emit('change')
     try {
       await this.engine.play()
@@ -348,13 +354,14 @@ export class Connect {
   }
 
   ended() {
-    if (!this.here) return
-    const cur = this.entries[this.index]
-    if (cur && this.playInstanceId) {
+    if (!this.here || !this.loaded) return
+    const done = this.loaded
+    this.loaded = null
+    if (done.playInstanceId) {
       this.enqueuePlay({
-        playInstanceId: this.playInstanceId,
-        songId: cur.songId,
-        queueId: this.queue.id,
+        playInstanceId: done.playInstanceId,
+        songId: done.songId,
+        queueId: done.queueId,
         playedAt: new Date().toISOString(),
       })
     }
@@ -397,6 +404,7 @@ export class Connect {
   stopLocal() {
     this.active = false
     this.playingEntryId = ''
+    this.loaded = null
     this.turn++
     this.engine.stop()
   }
@@ -410,7 +418,7 @@ export class Connect {
   }
 
   beat() {
-    if (!this.here) return
+    if (!this.here || !this.loaded) return
     if (performance.now() - this.lastWrite >= 30000) this.patchPlayback(false)
   }
 

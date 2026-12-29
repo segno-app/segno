@@ -739,3 +739,130 @@ func TestEndOfQueueArmedBeforeFinished(t *testing.T) {
 		t.Fatalf("expected finishing live.updated to keep endOfQueue armed before switch, events: %+v", evs)
 	}
 }
+
+func TestReuseClearedQueueMintsFreshPlayInstance(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone")
+
+	// Cycle 1: create empty queue -> insert so_1 -> play -> finish & upload play.
+	q := e.cmd("phone", CommandInput{Action: "new_queue"}).Live.Queue
+	ins1 := e.cmd("phone", CommandInput{Action: "edit_insert", SongID: ptr("so_1")}).Live.Queue
+	pi1 := ins1.Playback.PlayInstanceID
+	if pi1 == "" {
+		t.Fatal("expected non-empty playInstanceId after inserting into empty queue")
+	}
+	e.cmd("phone", CommandInput{Action: "play", TargetHere: true})
+	at1 := catalog.FormatTime(e.now.UnixMilli())
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: pi1, SongID: "so_1", QueueID: q.ID, PlayedAt: at1,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Cycle 2: clear the same queue -> insert so_2 -> play -> finish & upload play.
+	e.cmd("phone", CommandInput{Action: "clear"})
+	ins2 := e.cmd("phone", CommandInput{Action: "edit_insert", SongID: ptr("so_2")}).Live.Queue
+	pi2 := ins2.Playback.PlayInstanceID
+	if pi2 == "" || pi2 == pi1 {
+		t.Fatalf("expected fresh playInstanceId on reused empty queue: pi1=%q pi2=%q", pi1, pi2)
+	}
+	e.cmd("phone", CommandInput{Action: "play", TargetHere: true})
+	e.advance(time.Minute)
+	at2 := catalog.FormatTime(e.now.UnixMilli())
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: pi2, SongID: "so_2", QueueID: q.ID, PlayedAt: at2,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var rows int
+	if err := e.s.St.R.QueryRow("SELECT count(*) FROM plays WHERE user_id = 'u_1'").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Fatalf("expected 2 inserted plays across cleared-queue reuse, got %d", rows)
+	}
+}
+
+func TestOfflinePlaysCannotRecreateCompletedBookmarkAndPreserveRestart(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Load whole album al_1 (so_1, so_2, so_7) and complete all 3 tracks online.
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	s1, s2, s3 := entries[0].SongID, entries[1].SongID, entries[2].SongID
+	base := e.now
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{
+		{PlayInstanceID: "pi-pass1-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.UnixMilli())},
+		{PlayInstanceID: "pi-pass1-2", SongID: s2, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(time.Minute).UnixMilli())},
+		{PlayInstanceID: "pi-pass1-3", SongID: s3, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(2 * time.Minute).UnixMilli())},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected bookmark deleted after full pass, got err=%v", err)
+	}
+
+	// (a) Uploading an OLDER offline completion of track 1 must NOT recreate a Continue Listening bookmark.
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "mac", []PlayInput{{
+		PlayInstanceID: "pi-stale-offline-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(base.Add(-10 * time.Minute).UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stale offline play recreated deleted bookmark: %+v (err=%v)", rp, err)
+	}
+
+	// (b) Uploading a full pass + a newer track-1 restart in one batch retains the restart bookmark at track 2!
+	e.advance(2 * time.Hour)
+	tPass2 := base.Add(time.Hour)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{
+		{PlayInstanceID: "pi-pass2-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(tPass2.UnixMilli())},
+		{PlayInstanceID: "pi-pass2-2", SongID: s2, QueueID: q.ID, PlayedAt: catalog.FormatTime(tPass2.Add(time.Minute).UnixMilli())},
+		{PlayInstanceID: "pi-pass2-3", SongID: s3, QueueID: q.ID, PlayedAt: catalog.FormatTime(tPass2.Add(2 * time.Minute).UnixMilli())},
+		{PlayInstanceID: "pi-pass3-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(tPass2.Add(5 * time.Minute).UnixMilli())},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 || rp.PositionMs != 0 {
+		t.Fatalf("expected restart bookmark at %s@0 after same-batch restart, got %v %+v", s2, err, rp)
+	}
+}
+
+func TestClaimDifferentQueuePublishesFullEntries(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone", "mac")
+
+	// Queue A on phone, then Mac loads queue B and pauses.
+	qA := e.cmd("phone", CommandInput{Action: "load", SongIDs: &[]string{"so_1", "so_2"}, TargetHere: true}).Live.Queue
+	e.cmd("mac", CommandInput{Action: "load", SongIDs: &[]string{"so_3"}, TargetHere: true})
+	e.cmd("mac", CommandInput{Action: "pause"})
+	e.p.take()
+
+	// Phone claims queue A -> live queue changes from B to A, so BOTH response and live.updated MUST include full entries!
+	claimed := e.cmd("phone", CommandInput{
+		Action:         "claim",
+		QueueID:        qA.ID,
+		EntryID:        (*qA.Entries)[0].EntryID,
+		PositionMs:     ptr(int64(15_000)),
+		PlayInstanceID: "pi-claim-full",
+	})
+	if claimed.Live.Queue.ItemsOmitted || claimed.Live.Queue.Entries == nil || len(*claimed.Live.Queue.Entries) != 2 {
+		t.Fatalf("claim response missing full entries: %+v", claimed.Live.Queue)
+	}
+	sawFull := false
+	for _, ev := range e.p.take() {
+		if ev.typ == "live.updated" {
+			lu := ev.data.(LiveUpdatedData)
+			if lu.Live.Queue != nil && lu.Live.Queue.ID == qA.ID && !lu.Live.Queue.ItemsOmitted && lu.Live.Queue.Entries != nil && len(*lu.Live.Queue.Entries) == 2 {
+				sawFull = true
+			}
+		}
+	}
+	if !sawFull {
+		t.Fatal("expected live.updated broadcast with full entries when claim changed live queue")
+	}
+}

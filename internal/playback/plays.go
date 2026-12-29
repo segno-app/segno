@@ -112,7 +112,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			albums = append(albums, a)
 		}
 		sort.Strings(albums)
-		completedAlbums := map[string]bool{}
+		completedAt := map[string]int64{}
 		for _, a := range albums {
 			g, err := addAlbumPlays(tx, user, a, fresh[a])
 			if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			if g.added == 0 {
 				continue
 			}
-			completedAlbums[a] = true
+			completedAt[a] = g.at
 			gains = append(gains, g)
 			if err := markStarted(tx, user, a, g.at); err != nil {
 				return err
@@ -132,11 +132,11 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			}
 			gone = append(gone, d...)
 		}
-		// Keep only non-completed album items for resume-point advancement after commit.
-		if len(completedAlbums) > 0 {
+		// Keep items played after any completed pass so restarts in the same batch retain progress.
+		if len(completedAt) > 0 {
 			kept := finished[:0]
 			for _, f := range finished {
-				if !completedAlbums[f.album] {
+				if cat, ok := completedAt[f.album]; !ok || f.playedAt > cat {
 					kept = append(kept, f)
 				}
 			}

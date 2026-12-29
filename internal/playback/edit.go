@@ -156,6 +156,9 @@ func (s *Service) editWrite(ctx context.Context, user, device, op string, mutate
 			} else {
 				r.rotatePlayInstance()
 			}
+		} else if len(before) == 0 && len(r.items) > 0 {
+			r.pos = 0
+			r.rotatePlayInstance()
 		} else {
 			r.pos = live
 		}

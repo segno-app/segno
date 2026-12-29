@@ -290,17 +290,20 @@ func (s *Service) cmdClaim(ctx context.Context, user, device string, in CommandI
 	}
 	var resp *CommandResponse
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
+		prevLive, err := liveRow(ctx, tx, user)
+		if err != nil {
+			return err
+		}
 		var r *row
-		var err error
 		matchedQueue := true
 		if in.QueueID != "" {
 			r, err = load(ctx, tx, user, in.QueueID)
 			if errors.Is(err, ErrNotFound) {
 				matchedQueue = false
-				r, err = liveRow(ctx, tx, user)
+				r, err = prevLive, nil
 			}
 		} else {
-			r, err = liveRow(ctx, tx, user)
+			r = prevLive
 		}
 		if err != nil {
 			return err
@@ -360,8 +363,9 @@ func (s *Service) cmdClaim(ctx context.Context, user, device string, in CommandI
 		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
 			return err
 		}
-		ev.live(user, false)
-		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, false)}
+		queueChanged := prevLive == nil || prevLive.id != r.id
+		ev.live(user, queueChanged)
+		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, queueChanged)}
 		return nil
 	})
 	return resp, http.StatusOK, err
