@@ -59,9 +59,9 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 	var gains []albumGain
 	var gone []deletedPoint
 	type finishedItem struct {
-		rowid                  int64
-		queueID, songID, album string
-		playedAt               int64
+		rowid                          int64
+		queueID, playID, songID, album string
+		playedAt, dur                  int64
 	}
 	var finished []finishedItem
 
@@ -69,6 +69,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 		res.Accepted = []string{}
 		gains, gone, finished = nil, nil, nil
 		fresh := map[string]map[int64]bool{}
+		liveAlbums := map[string]bool{}
 		now := s.Now()
 
 		for _, i := range order {
@@ -86,9 +87,21 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			if now.Sub(at) > MaxPlayAge {
 				continue
 			}
+			// Check existing (user_id, play_id) BEFORE unknown-song handling so reusing an existing
+			// playInstanceId with a nonexistent or different song is rejected rather than accepted.
+			var existingSong string
+			if qerr := tx.QueryRow("SELECT song_id FROM plays WHERE user_id = ? AND play_id = ?", user, p.PlayInstanceID).Scan(&existingSong); qerr == nil {
+				if existingSong != p.SongID {
+					continue
+				}
+				res.Accepted = append(res.Accepted, p.PlayInstanceID)
+				continue
+			} else if !errors.Is(qerr, sql.ErrNoRows) {
+				return qerr
+			}
 			var dur int64
 			if err := tx.QueryRow("SELECT duration_ms FROM songs WHERE id = ?", p.SongID).Scan(&dur); errors.Is(err, sql.ErrNoRows) {
-				// Unknown/removed song: accept ID so the client doesn't retry forever.
+				// Genuinely new unknown/removed song: accept ID so the client doesn't retry forever.
 				res.Accepted = append(res.Accepted, p.PlayInstanceID)
 				continue
 			} else if err != nil {
@@ -110,7 +123,12 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 				}
 				fresh[album][rowid] = true
 				if p.QueueID != "" {
-					finished = append(finished, finishedItem{rowid: rowid, queueID: p.QueueID, songID: p.SongID, album: album, playedAt: at.UnixMilli()})
+					var qPI sql.NullString
+					var qFinished bool
+					if qerr := tx.QueryRow("SELECT play_instance_id, finished FROM queues WHERE user_id = ? AND id = ?", user, p.QueueID).Scan(&qPI, &qFinished); qerr == nil && !qFinished && qPI.Valid && qPI.String == p.PlayInstanceID {
+						liveAlbums[album] = true
+					}
+					finished = append(finished, finishedItem{rowid: rowid, queueID: p.QueueID, playID: p.PlayInstanceID, songID: p.SongID, album: album, playedAt: at.UnixMilli(), dur: dur})
 				}
 			}
 		}
@@ -135,8 +153,16 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 			}
 			completedAt[a] = g.at
 			gains = append(gains, g)
-			if err := markStarted(tx, user, a, g.at); err != nil {
-				return err
+			// BP-CONN-28(1,7): an album play moves an existing live start (or a live completing visit),
+			// while pure offline uploads do not establish a new lastStartedAt.
+			var hasStart bool
+			if qerr := tx.QueryRow("SELECT last_started_at IS NOT NULL FROM user_albums WHERE user_id = ? AND album_id = ?", user, a).Scan(&hasStart); qerr != nil && !errors.Is(qerr, sql.ErrNoRows) {
+				return qerr
+			}
+			if liveAlbums[a] || hasStart {
+				if err := markStarted(tx, user, a, g.at); err != nil {
+					return err
+				}
 			}
 			d, err := deletePoints(tx, "user_id = ? AND kind = 'album' AND target_id = ? AND updated_at <= ?", user, a, g.at)
 			if err != nil {
@@ -171,7 +197,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 	}
 	s.publishGone(gone)
 	for _, f := range finished {
-		s.updateAlbumResume(bg, user, device, f.queueID, f.songID, f.album, f.playedAt)
+		s.updateAlbumResume(bg, user, device, f.queueID, f.playID, f.songID, f.album, f.playedAt, f.dur)
 	}
 	return res, nil
 }

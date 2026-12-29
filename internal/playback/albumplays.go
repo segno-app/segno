@@ -1,6 +1,8 @@
 package playback
 
 import (
+	"context"
+
 	"segno/internal/catalog"
 	"segno/internal/store"
 )
@@ -70,22 +72,31 @@ func albumPasses(a albumTrackSet, plays []albumPlay, skip map[int64]bool) []int6
 }
 
 func albumPassesWithAbsorbed(a albumTrackSet, plays []albumPlay, skip map[int64]bool) ([]int64, map[int64]bool) {
+	passes, absorbedRows, _, _, _, _ := albumPassesWalk(a, plays, skip)
+	return passes, absorbedRows
+}
+
+func albumPassesWalk(a albumTrackSet, plays []albumPlay, skip map[int64]bool) ([]int64, map[int64]bool, string, int64, string, int64) {
 	var passes []int64
 	absorbedRows := map[int64]bool{}
 	var kept []albumPlay
 	tail, tailAt := "", int64(0)
+	absorbedTail, absorbedAt := "", int64(0)
 	for _, p := range plays {
 		if skip[p.rowid] {
 			continue
 		}
 		if tail != "" {
 			absorbed := p.song == tail && p.at-tailAt <= tailWindow
-			tail = ""
 			if absorbed {
 				absorbedRows[p.rowid] = true
+				absorbedTail, absorbedAt = p.song, tailAt
+				tail = ""
 				continue
 			}
+			tail = ""
 		}
+		absorbedTail = ""
 		i := 0
 		for i < len(kept) && kept[i].at < p.at-passWindow {
 			i++
@@ -100,7 +111,50 @@ func albumPassesWithAbsorbed(a albumTrackSet, plays []albumPlay, skip map[int64]
 			tail, tailAt, kept = a.missing(seen), p.at, nil
 		}
 	}
-	return passes, absorbedRows
+	return passes, absorbedRows, tail, tailAt, absorbedTail, absorbedAt
+}
+
+// isPassTailSong reports whether songID at time at is the left-out track of the album's latest completed pass
+// within tailWindow (before any other track), so listening to the closer does not reopen Continue Listening.
+func isPassTailSong(ctx context.Context, db q, user, album, songID string, at int64) bool {
+	a := albumTrackSet{dur: map[string]int64{}}
+	rows, err := db.QueryContext(ctx, "SELECT id, duration_ms FROM songs WHERE album_id = ? AND removed_at IS NULL AND hidden_at IS NULL", album)
+	if err != nil {
+		return false
+	}
+	for rows.Next() {
+		var id string
+		var d int64
+		if err := rows.Scan(&id, &d); err != nil {
+			rows.Close()
+			return false
+		}
+		a.dur[id] = max(d, 0)
+		a.total += max(d, 0)
+	}
+	rows.Close()
+	if len(a.dur) == 0 {
+		return false
+	}
+	prows, err := db.QueryContext(ctx, "SELECT p.rowid, p.song_id, p.played_at FROM songs s JOIN plays p ON p.song_id = s.id "+
+		"WHERE s.album_id = ? AND p.user_id = ? AND s.removed_at IS NULL AND s.hidden_at IS NULL ORDER BY p.played_at, p.rowid",
+		album, user)
+	if err != nil {
+		return false
+	}
+	var plays []albumPlay
+	for prows.Next() {
+		var p albumPlay
+		if err := prows.Scan(&p.rowid, &p.song, &p.at); err != nil {
+			prows.Close()
+			return false
+		}
+		plays = append(plays, p)
+	}
+	prows.Close()
+	_, _, tail, tailAt, absorbedTail, absorbedAt := albumPassesWalk(a, plays, nil)
+	return (tail == songID && at >= tailAt && at-tailAt <= tailWindow) ||
+		(absorbedTail == songID && at >= absorbedAt && at-absorbedAt <= tailWindow)
 }
 
 // loadAlbumTracks reads the album's visible tracks.

@@ -201,8 +201,7 @@ func (s *Service) cmdPlay(ctx context.Context, user, device string, in CommandIn
 
 func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandResponse, int, error) {
 	var resp *CommandResponse
-	var pausedQueue string
-	var pausedIdx int
+	var pausedQueue, pausedSong string
 	var pausedPos, pausedAt int64
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
@@ -224,11 +223,11 @@ func (s *Service) cmdPause(ctx context.Context, user, device string) (*CommandRe
 		}
 		ev.live(user, false)
 		resp = &CommandResponse{Live: s.liveView(ctx, tx, user, device, r, false)}
-		pausedQueue, pausedIdx, pausedPos, pausedAt = r.id, r.idx, r.pos, now
+		pausedQueue, pausedSong, pausedPos, pausedAt = r.id, r.currentSong(), r.pos, now
 		return nil
 	})
 	if err == nil && pausedQueue != "" {
-		s.savePauseResume(context.WithoutCancel(ctx), user, device, pausedQueue, pausedIdx, pausedPos, pausedAt)
+		s.saveLiveResume(context.WithoutCancel(ctx), user, device, pausedQueue, pausedSong, pausedPos, pausedAt, pausedPos >= albumStartThresholdMs)
 	}
 	return resp, http.StatusOK, err
 }
@@ -577,6 +576,9 @@ func (s *Service) cmdLoad(ctx context.Context, user, device string, in CommandIn
 		r.album = sql.NullString{String: in.AlbumID, Valid: in.AlbumID != ""}
 		r.idx = idx
 		r.pos = clampPos(ctx, tx, r.currentSong(), pos)
+		if in.PlayInstanceID != "" {
+			r.playInstanceID = sql.NullString{String: in.PlayInstanceID, Valid: true}
+		}
 		if shuffled != nil {
 			r.ranks = shuffled
 		}
@@ -694,6 +696,10 @@ func (s *Service) switchIn(ctx context.Context, tx *sql.Tx, user, device string,
 	}
 	if in.PositionMs != nil {
 		r.pos, r.posAt = clampPos(ctx, tx, r.currentSong(), *in.PositionMs), now
+		changedPos = true
+	}
+	if in.PlayInstanceID != "" {
+		r.playInstanceID = sql.NullString{String: in.PlayInstanceID, Valid: true}
 		changedPos = true
 	}
 	if changedPos {

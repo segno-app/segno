@@ -909,9 +909,10 @@ func TestUnbundledMidTrackPlayAndSwitchPreservesResumePosition(t *testing.T) {
 	// Start al_1 at track 1, play 60 s, submit play at 60 s while still listening to track 1.
 	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
 	s1 := (*q.Entries)[0].SongID
+	pi1 := q.Playback.PlayInstanceID
 	e.advance(60 * time.Second)
 	res, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
-		PlayInstanceID: "pi-mid-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+		PlayInstanceID: pi1, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
 	}})
 	if err != nil || len(res.Accepted) != 1 {
 		t.Fatalf("upload 60s play: %v %+v", err, res)
@@ -929,22 +930,185 @@ func TestUnbundledMidTrackPlayAndSwitchPreservesResumePosition(t *testing.T) {
 		t.Fatalf("switching away mid-track must preserve 120000 on %s, got err=%v %+v", s1, err, rp)
 	}
 
-	// Reusing the same playInstanceId for a DIFFERENT song is rejected (omitted from accepted).
+	// Reusing the same playInstanceId for a DIFFERENT song (known OR unknown) is rejected (omitted from accepted).
 	s2 := (*q.Entries)[1].SongID
-	conflictRes, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
-		PlayInstanceID: "pi-mid-1", SongID: s2, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(conflictRes.Accepted) != 0 {
-		t.Fatalf("reusing playInstanceId for another song must not be accepted: %+v", conflictRes)
+	for _, other := range []string{s2, "so_nonexistent"} {
+		conflictRes, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+			PlayInstanceID: pi1, SongID: other, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(conflictRes.Accepted) != 0 {
+			t.Fatalf("reusing playInstanceId for %q must not be accepted: %+v", other, conflictRes)
+		}
 	}
 	// Repeating the same (playInstanceId, songId) remains idempotently accepted.
 	dupRes, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
-		PlayInstanceID: "pi-mid-1", SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+		PlayInstanceID: pi1, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
 	}})
 	if err != nil || len(dupRes.Accepted) != 1 {
 		t.Fatalf("idempotent duplicate must be accepted: %v %+v", err, dupRes)
+	}
+}
+
+func TestLastTrackMidQualificationKeepsBookmarkUntilDeparture(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// 3-track album al_1: qualify track 1, skip track 2, hear 60 s of track 3 (no album play).
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	s1, s3 := entries[0].SongID, entries[2].SongID
+	e.advance(60 * time.Second)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: q.Playback.PlayInstanceID, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	pi3 := "pi-last-track"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[2].EntryID, SongID: &s3, Index: ptr(2), PositionMs: 0, PlayInstanceID: &pi3,
+	})
+	e.advance(60 * time.Second)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: pi3, SongID: s3, QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	// Bookmark must remain at s3@60s while still playing track 3, and update on pause at 120s.
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s3 || rp.PositionMs != 60_000 {
+		t.Fatalf("last-track mid qualification dropped/corrupted bookmark: %v %+v", err, rp)
+	}
+	e.advance(60 * time.Second)
+	e.cmd("phone", CommandInput{Action: "pause"})
+	rp, err = e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s3 || rp.PositionMs != 120_000 {
+		t.Fatalf("pause on counted last track: %v %+v", err, rp)
+	}
+	// Resuming and finishing the queue on the counted last track deletes the bookmark (BP-CONN-28(4)).
+	e.cmd("phone", CommandInput{Action: "play", TargetHere: true})
+	e.advance(60 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[2].EntryID, SongID: &s3, Index: ptr(2), PositionMs: 180_000, PlayInstanceID: &pi3, Finished: true,
+	})
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("finishing counted last track should delete bookmark, got %v %+v", err, rp)
+	}
+}
+
+func TestDelayedPlayUploadPreservesLiveAndPausedCursor(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	s1 := (*q.Entries)[0].SongID
+	pi1 := q.Playback.PlayInstanceID
+	// Qualify at 60 s, pause at 70 s, and upload arrives delayed at 90 s (> 15 s later).
+	e.advance(60 * time.Second)
+	qualifiedAt := e.now
+	e.advance(10 * time.Second)
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(20 * time.Second)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: pi1, SongID: s1, QueueID: q.ID, PlayedAt: catalog.FormatTime(qualifiedAt.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s1 || rp.PositionMs != 70_000 {
+		t.Fatalf("delayed upload after pause skipped unfinished song: %v %+v", err, rp)
+	}
+}
+
+func TestInterleavedAlbumDepartureAdvancesOutgoingBookmark(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Queue: al_1 track 1 (so_1), al_2 track 1 (so_3), al_1 track 2 (so_2), al_1 track 3 (so_7).
+	q := e.cmd("phone", CommandInput{
+		Action: "load", SongIDs: &[]string{"so_1", "so_3", "so_2", "so_7"}, TargetHere: true,
+	}).Live.Queue
+	entries := *q.Entries
+	e.advance(30 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[0].EntryID, SongID: ptr("so_1"), Index: ptr(0), PositionMs: 30_000, PlayInstanceID: &q.Playback.PlayInstanceID,
+	})
+	e.advance(30 * time.Second)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: q.Playback.PlayInstanceID, SongID: "so_1", QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	// Advance from so_1 (al_1) to so_3 (al_2): al_1's bookmark must advance to so_2 @ 0!
+	e.advance(30 * time.Second)
+	piB := "pi-b1"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[1].EntryID, SongID: ptr("so_3"), Index: ptr(1), PositionMs: 0, PlayInstanceID: &piB,
+	})
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != "so_2" || rp.PositionMs != 0 {
+		t.Fatalf("interleaved departure left outgoing album bookmark behind: %v %+v", err, rp)
+	}
+}
+
+func TestLeaseExpiryWithConcurrentEditMoveSavesAgainstRightSong(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Load al_1, move to track 2 (so_2), let lease expire, then edit_move so_2 to index 0 as the write that triggers expiry.
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *q.Entries
+	s2 := entries[1].SongID
+	pi2 := "pi-s2"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[1].EntryID, SongID: &s2, Index: ptr(1), PositionMs: 35_000, PlayInstanceID: &pi2,
+	})
+	e.advance(ActiveTTL + time.Second)
+	// This write triggers expireDue() AND moves entries[1] (so_2) to index 0 in the same tx.
+	e.cmd("phone", CommandInput{
+		Action: "edit_move", EntryID: entries[1].EntryID, ToIndex: ptr(0),
+	})
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s2 {
+		t.Fatalf("lease expiry + edit_move saved cursor against wrong song: %v %+v (want %s)", err, rp, s2)
+	}
+}
+
+func TestAlbumStartRule30sLiveAndOfflineNoLastStartedAt(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// (a) Unheard album al_1: play 40 s and pause -> opens bookmark AND sets lastStartedAt (BP-CONN-28).
+	q := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	s1 := (*q.Entries)[0].SongID
+	e.advance(40 * time.Second)
+	e.cmd("phone", CommandInput{Action: "pause"})
+	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
+	if err != nil || rp.SongID != s1 || rp.PositionMs != 40_000 {
+		t.Fatalf("40s pause on unheard album should open bookmark: %v %+v", err, rp)
+	}
+	if !e.startedAt("albums", "al_1").Valid {
+		t.Fatal("40s live playback on unheard album must set lastStartedAt")
+	}
+
+	// (b) Historical offline upload on unheard album al_2 must NOT set lastStartedAt (BP-CONN-28(7)).
+	q2 := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_2", TargetHere: true}).Live.Queue
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(5 * time.Minute)
+	old := e.now.Add(-2 * time.Hour)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "mac", []PlayInput{{
+		PlayInstanceID: "pi-hist-al2", SongID: (*q2.Entries)[0].SongID, QueueID: q2.ID, PlayedAt: catalog.FormatTime(old.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.startedAt("albums", "al_2"); got.Valid {
+		t.Fatalf("historical offline upload must not set lastStartedAt, got %d", got.Int64)
 	}
 }
