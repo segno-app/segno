@@ -516,7 +516,7 @@ func (s *Service) cmdControl(ctx context.Context, user, device string, in Comman
 		return nil
 	})
 	if err == nil && refillQueueID != "" {
-		s.refill(context.WithoutCancel(ctx), user, device, refillQueueID)
+		s.refill(context.WithoutCancel(ctx), user, device, refillQueueID, true)
 	}
 	return resp, status, err
 }

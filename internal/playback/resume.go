@@ -54,17 +54,25 @@ func logResume(tx *store.Tx, user, album string) error {
 	return err
 }
 
-// albumOrder loads the album (live, with user's rating) and its song order.
-func (s *Service) albumOrder(ctx context.Context, user, album string, withSongs bool) (*ResumeTarget, []string, error) {
-	a, songs, err := s.Cat.Album(ctx, user, album, withSongs)
+// albumTrackOrder returns the album's visible song ids in album order.
+func albumTrackOrder(ctx context.Context, db q, album string) []string {
+	if album == "" {
+		return nil
+	}
+	rows, err := db.QueryContext(ctx, "SELECT id FROM songs WHERE album_id = ? AND removed_at IS NULL AND hidden_at IS NULL "+
+		"ORDER BY disc, track IS NULL, track, sort_key, id", album)
 	if err != nil {
-		return nil, nil, err
+		return nil
 	}
-	ids := make([]string, len(songs))
-	for i, so := range songs {
-		ids[i] = so.ID
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
 	}
-	return albumTarget(a), ids, nil
+	return ids
 }
 
 // albumTarget is an album's Continue Listening summary.
@@ -102,11 +110,15 @@ func (s *Service) scanResume(ctx context.Context, user string, sc scanner) (*Res
 		return nil, err
 	}
 	p.withDevice(ctx, s.St.R, by)
-	t, _, err := s.albumOrder(ctx, user, p.TargetID, false)
-	if err != nil && !errors.Is(err, catalog.ErrNotFound) {
-		return nil, err
+	if s.Cat != nil {
+		a, _, err := s.Cat.Album(ctx, user, p.TargetID, false)
+		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
+			return nil, err
+		}
+		if a != nil {
+			p.Target = albumTarget(a) // nil while the target is removed (still remembered)
+		}
 	}
-	p.Target = t // nil while the target is removed (still remembered)
 	return p, nil
 }
 
@@ -332,66 +344,46 @@ func runBounds(albums []*string, i int) (int, int) {
 	return start, end
 }
 
-type albumTracks struct {
-	first, last string
-	ids         map[string]bool
-}
-
-func albumEnds(ctx context.Context, db q, album string) albumTracks {
-	t := albumTracks{ids: map[string]bool{}}
-	if album == "" {
-		return t
+// wholeAlbumRun reports whether items[idx] belongs to a contiguous run holding every visible track of its album
+// (2+ tracks). Works identically regardless of queue source (album, playlist, manual queue, or DJ station), while
+// single tracks or partial albums never match.
+func wholeAlbumRun(ctx context.Context, db q, items []string, idx int) (album string, order []string, start, end int) {
+	if idx < 0 || idx >= len(items) {
+		return "", nil, -1, -1
 	}
-	rows, err := db.QueryContext(ctx, "SELECT id FROM songs WHERE album_id = ? AND removed_at IS NULL "+
-		"ORDER BY disc, track IS NULL, track, sort_key, id", album)
-	if err != nil {
-		return t
+	albums := albumIDs(ctx, db, items)
+	if albums[idx] == nil {
+		return "", nil, -1, -1
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			if t.first == "" {
-				t.first = id
-			}
-			t.last, t.ids[id] = id, true
+	start, end = runBounds(albums, idx)
+	order = albumTrackOrder(ctx, db, *albums[idx])
+	if len(order) < 2 {
+		return "", nil, -1, -1
+	}
+	need := make(map[string]bool, len(order))
+	for _, id := range order {
+		need[id] = true
+	}
+	seen := 0
+	for _, id := range items[start : end+1] {
+		if need[id] {
+			delete(need, id)
+			seen++
 		}
 	}
-	return t
+	if seen != len(order) {
+		return "", nil, -1, -1
+	}
+	return *albums[idx], order, start, end
 }
 
-func (t albumTracks) inQueue(items []string) bool {
-	if len(t.ids) < 2 {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, id := range items {
-		if t.ids[id] {
-			seen[id] = true
-		}
-	}
-	return len(seen) == len(t.ids)
-}
-
-func nextOfAlbum(items []string, albums []*string, i int, album string) string {
-	for j := i + 1; j < len(items) && j < len(albums); j++ {
-		if albums[j] != nil && *albums[j] == album {
-			return items[j]
-		}
-	}
-	return ""
-}
-
-// runAlbum is the album of r's current item when all the album's tracks are in r, else "".
+// runAlbum is the album of r's current item when its contiguous run holds the whole album, else "".
 func runAlbum(ctx context.Context, db q, r *row) string {
-	if r == nil || r.idx < 0 || r.idx >= len(r.items) {
+	if r == nil {
 		return ""
 	}
-	album := albumIDs(ctx, db, r.items[r.idx:r.idx+1])[0]
-	if album == nil || !albumEnds(ctx, db, *album).inQueue(r.items) {
-		return ""
-	}
-	return *album
+	album, _, _, _ := wholeAlbumRun(ctx, db, r.items, r.idx)
+	return album
 }
 
 // NowPlayingAlbum is the album of the live queue's current whole-album run while it is actively playing.
@@ -445,26 +437,18 @@ func markStarted(tx *store.Tx, user, album string, at int64) error {
 
 const albumStartThresholdMs int64 = 30_000
 
-// albumOfSongInQueue returns songID's album when songID is in items and all of the album's tracks are in items.
-func albumOfSongInQueue(ctx context.Context, db q, items []string, songID string) string {
-	if songID == "" || len(items) == 0 {
-		return ""
-	}
-	found := false
-	for _, id := range items {
-		if id == songID {
-			found = true
-			break
+func findSongIndex(items []string, songID string, prefer ...int) int {
+	for _, i := range prefer {
+		if i >= 0 && i < len(items) && items[i] == songID {
+			return i
 		}
 	}
-	if !found {
-		return ""
+	for i, id := range items {
+		if id == songID {
+			return i
+		}
 	}
-	album := albumIDs(ctx, db, []string{songID})[0]
-	if album == nil || !albumEnds(ctx, db, *album).inQueue(items) {
-		return ""
-	}
-	return *album
+	return -1
 }
 
 // attemptCompletedAlbum reports whether playInstanceID was already recorded in plays at or before the
@@ -486,8 +470,8 @@ func (s *Service) attemptCompletedAlbum(ctx context.Context, user, album, playIn
 }
 
 // saveLiveResume updates (or opens when create is true) a whole-album resume point for songID in queueID.
-// When create is true (live playback reaching >= 30 s per BP-CONN-28), it also moves lastStartedAt on a new
-// start or song transition and publishes album userdata.updated (BP-CONN-30).
+// When create is true (live playback reaching >= 30 s), it also moves lastStartedAt on a new start or song
+// transition and publishes album userdata.updated (BP-CONN-30).
 func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, songID, playInstanceID string, pos, at int64, create bool) {
 	if s.Cat == nil || queueID == "" || songID == "" {
 		return
@@ -496,7 +480,8 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	if err != nil || len(r.items) == 0 {
 		return
 	}
-	album := albumOfSongInQueue(ctx, s.St.R, r.items, songID)
+	idx := findSongIndex(r.items, songID, r.idx)
+	album, order, _, _ := wholeAlbumRun(ctx, s.St.R, r.items, idx)
 	if album == "" {
 		return
 	}
@@ -511,10 +496,6 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	_ = s.St.R.QueryRowContext(ctx,
 		"SELECT last_started_at IS NOT NULL FROM user_albums WHERE user_id = ? AND album_id = ?",
 		user, album).Scan(&hasStart)
-	_, order, err := s.albumOrder(ctx, user, album, true)
-	if err != nil {
-		return
-	}
 	for i, id := range order {
 		if id == songID {
 			p, err := s.putResume(ctx, user, device, album, songID, i, pos, at, create)
@@ -527,83 +508,20 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	}
 }
 
-// reconcileDepartedAlbum reconciles the outgoing album's resume point when playback leaves oldSong
-// (either advancing to a different album in an interleaved queue per BP-CONN-27, or finishing the queue
-// on the album's last track per BP-CONN-28(4)).
-func (s *Service) reconcileDepartedAlbum(ctx context.Context, user, device, queueID, oldSong, oldPI, newSong string, oldIdxHint int, finished bool, at int64) {
-	if s.Cat == nil || queueID == "" || oldSong == "" {
+// finishAlbumResume drops an open bookmark when a queue finishes on the counted last track of a full-album run.
+func (s *Service) finishAlbumResume(ctx context.Context, user string, r *row, at int64) {
+	if s.Cat == nil || r == nil || len(r.items) == 0 || !r.playInstanceID.Valid {
 		return
 	}
-	r, err := load(ctx, s.St.R, user, queueID)
-	if err != nil || len(r.items) == 0 {
+	album, _, _, end := wholeAlbumRun(ctx, s.St.R, r.items, r.idx)
+	if album == "" || r.idx != end {
 		return
 	}
-	oldAlbum := albumOfSongInQueue(ctx, s.St.R, r.items, oldSong)
-	if oldAlbum == "" {
-		return
-	}
-	if !finished && newSong != "" {
-		if newAlb := albumIDs(ctx, s.St.R, []string{newSong})[0]; newAlb != nil && *newAlb == oldAlbum {
-			return
-		}
-	}
-	oldIdx := -1
-	if oldIdxHint >= 0 && oldIdxHint < len(r.items) && r.items[oldIdxHint] == oldSong {
-		oldIdx = oldIdxHint
-	} else {
-		for i, sid := range r.items {
-			if sid == oldSong {
-				oldIdx = i
-				if i == r.idx-1 {
-					break
-				}
-			}
-		}
-	}
-	if oldIdx < 0 {
-		return
-	}
-	albums := albumIDs(ctx, s.St.R, r.items)
-	nextSong := nextOfAlbum(r.items, albums, oldIdx, oldAlbum)
-	counted := false
-	if oldPI != "" {
-		var one int
-		if err := s.St.R.QueryRowContext(ctx,
-			"SELECT 1 FROM plays WHERE user_id = ? AND play_id = ? AND song_id = ?",
-			user, oldPI, oldSong).Scan(&one); err == nil {
-			counted = true
-		}
-	}
-	if nextSong == "" {
-		if counted {
-			s.dropResumeBefore(ctx, user, oldAlbum, at)
-			return
-		}
-		// BP-CONN-28(4): leaving an album at its uncounted last track keeps any existing point at lastTrack @ 0.
-		_, order, err := s.albumOrder(ctx, user, oldAlbum, true)
-		if err != nil {
-			return
-		}
-		for i, id := range order {
-			if id == oldSong {
-				_, _ = s.putResume(ctx, user, device, oldAlbum, oldSong, i, 0, at, false)
-				return
-			}
-		}
-		return
-	}
-	if !counted {
-		return
-	}
-	_, order, err := s.albumOrder(ctx, user, oldAlbum, true)
-	if err != nil {
-		return
-	}
-	for i, id := range order {
-		if id == nextSong {
-			_, _ = s.putResume(ctx, user, device, oldAlbum, nextSong, i, 0, at, false)
-			return
-		}
+	var one int
+	if err := s.St.R.QueryRowContext(ctx,
+		"SELECT 1 FROM plays WHERE user_id = ? AND play_id = ? AND song_id = ?",
+		user, r.playInstanceID.String, r.currentSong()).Scan(&one); err == nil {
+		s.dropResumeBefore(ctx, user, album, at)
 	}
 }
 
@@ -616,22 +534,16 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 	if err != nil || len(r.items) == 0 {
 		return
 	}
-	tracks := albumEnds(ctx, s.St.R, album)
-	if !tracks.inQueue(r.items) {
-		return
-	}
-	_, order, err := s.albumOrder(ctx, user, album, true)
-	if err != nil {
-		return
-	}
 	// If this play matches the queue's current live or paused attempt (e.g. 60 s threshold qualified
-	// mid-track, even if the upload was delayed or paused before landing), keep the resume point at
-	// finishedSong's settled/live cursor — including on the album's last track until departure/completion.
+	// mid-track), keep the resume point at finishedSong's live/settled cursor.
 	sameAttempt := playInstanceID != "" && r.playInstanceID.Valid && r.playInstanceID.String == playInstanceID &&
 		r.idx >= 0 && r.idx < len(r.items) && r.items[r.idx] == finishedSong && !r.finished
 	if sameAttempt {
-		nowMs := s.Now().UnixMilli()
-		targetPos := r.livePos(ctx, s.St.R, nowMs)
+		alb, order, _, _ := wholeAlbumRun(ctx, s.St.R, r.items, r.idx)
+		if alb != album {
+			return
+		}
+		targetPos := r.livePos(ctx, s.St.R, s.Now().UnixMilli())
 		at := max(playedAt, r.posAt)
 		for i, id := range order {
 			if id == finishedSong {
@@ -645,30 +557,21 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 		return
 	}
 
-	albums := albumIDs(ctx, s.St.R, r.items)
-	curIdx := -1
-	for i, sid := range r.items {
-		if sid == finishedSong {
-			curIdx = i
-			if i == r.idx || i == r.idx-1 {
-				break
-			}
-		}
-	}
-	if curIdx < 0 {
+	curIdx := findSongIndex(r.items, finishedSong, r.idx-1, r.idx)
+	alb, order, _, end := wholeAlbumRun(ctx, s.St.R, r.items, curIdx)
+	if alb != album {
 		return
 	}
-	nextSong := nextOfAlbum(r.items, albums, curIdx, album)
-	if nextSong == "" {
+	if curIdx >= end {
+		// Finished the last track of the full-album run: drop any open resume point.
 		s.dropResumeBefore(ctx, user, album, playedAt)
 		return
 	}
-	liveShortTrack := dur > 0 && dur <= albumStartThresholdMs &&
-		r.leased() && r.holder() == device && r.idx > curIdx &&
-		s.Now().UnixMilli()-playedAt < 15_000 && playedAt-s.Now().UnixMilli() < 15_000
+	nextSong := r.items[curIdx+1]
+	shortTrack := dur > 0 && dur <= albumStartThresholdMs && r.leased() && r.holder() == device && r.idx > curIdx
 	for i, id := range order {
 		if id == nextSong {
-			if p, err := s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true); err == nil && p != nil && liveShortTrack {
+			if p, err := s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true); err == nil && p != nil && shortTrack {
 				_ = s.St.WriteSeq(ctx, func(tx *store.Tx) error { return markStarted(tx, user, album, playedAt) })
 				s.publishAlbum(ctx, user, album)
 			}

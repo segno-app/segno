@@ -62,23 +62,20 @@ func (s *Server) writeQueue(w http.ResponseWriter, r *http.Request, status int, 
 
 func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal) {
 	withEntries, runs := hasInclude(r, "entries"), hasInclude(r, "runs")
-	withStation := false // station=all adds the DJ queues (§7.2, §10.1)
 	switch r.URL.Query().Get("station") {
-	case "":
-	case "all":
-		withStation = true
+	case "", "all":
 	default:
 		s.badRequest(w, r, "station", "all or absent")
 		return
 	}
-	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withEntries || runs, withStation)
+	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withEntries || runs, true)
 	if err != nil {
 		s.queueError(w, r, err)
 		return
 	}
 	// ETag = hash of all (id, version) (§7.2): heartbeats do not change it (§7.3).
 	h := sha256.New()
-	fmt.Fprintf(h, "%t;%t;%t;", withEntries, runs, withStation)
+	fmt.Fprintf(h, "%t;%t;", withEntries, runs)
 	for _, q := range list {
 		fmt.Fprintf(h, "%s:%d,", q.ID, q.Version)
 	}

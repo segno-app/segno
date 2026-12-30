@@ -50,30 +50,30 @@ func TestAPIAutoDJ(t *testing.T) {
 		e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"`+old+`"}`, 404, nil)
 	}
 
-	// One queue per DJ (§10.1, BP-CONN-34): load {stationId} creates the station's queue and makes it live; another
-	// station gets its own queue; choosing the first again continues it (same id, no new queue). GET /queues leaves
-	// DJ queues out, GET /queues?station=all lists them, GET /autodj/queue does not exist.
+	// DJ queues are normal queues in GET /queues carrying their station name; each load {stationId} starts a fresh
+	// DJ queue (unless that station is already live and playing), and switching back to an earlier DJ queue continues it.
 	e.do("GET", "/api/v1/autodj/queue", "", 404, nil)
 	type start struct {
 		Live struct {
 			ActivePlayer *struct{ DeviceID string }
 			Queue        struct {
-				ID, Station string
-				Version     int
-				ItemCount   int
+				ID, Name, Station string
+				Version           int
+				ItemCount         int
 			}
 		}
 	}
 	var a1, a2, a3 start
 	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &a1)
 	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"calm"}`, 200, &a2)
-	if a1.Live.ActivePlayer == nil || a1.Live.Queue.Station != "liked" || a1.Live.Queue.ItemCount == 0 ||
-		a2.Live.Queue.ID == a1.Live.Queue.ID || a2.Live.Queue.Station != "calm" {
+	if a1.Live.ActivePlayer == nil || a1.Live.Queue.Station != "liked" || a1.Live.Queue.Name != "Liked" || a1.Live.Queue.ItemCount == 0 ||
+		a2.Live.Queue.ID == a1.Live.Queue.ID || a2.Live.Queue.Station != "calm" || a2.Live.Queue.Name != "Calm" {
 		t.Fatalf("station starts: %+v then %+v", a1, a2)
 	}
+	// Starting Liked again creates a fresh DJ queue; earlier DJ queues stay visible in GET /queues.
 	e.do("POST", "/api/v1/live/command", `{"action":"load","stationId":"liked"}`, 200, &a3)
-	if a3.Live.Queue.ID != a1.Live.Queue.ID || a3.Live.Queue.ItemCount != a1.Live.Queue.ItemCount {
-		t.Fatalf("liked again: %+v, first %+v", a3, a1)
+	if a3.Live.Queue.ID == a1.Live.Queue.ID || a3.Live.Queue.Station != "liked" {
+		t.Fatalf("liked again should create fresh queue: %+v, first %+v", a3, a1)
 	}
 	// skipAlbum works on a station queue.
 	e.do("POST", "/api/v1/live/command", `{"action":"skipAlbum"}`, 200, nil)
@@ -86,11 +86,11 @@ func TestAPIAutoDJ(t *testing.T) {
 		}
 		return m
 	}
-	if l := ids("/api/v1/queues"); l[a1.Live.Queue.ID] || l[a2.Live.Queue.ID] {
-		t.Fatal("a DJ queue in GET /queues")
+	if l := ids("/api/v1/queues"); !l[a1.Live.Queue.ID] || !l[a2.Live.Queue.ID] || !l[a3.Live.Queue.ID] {
+		t.Fatalf("GET /queues missing DJ queues: %v", l)
 	}
-	if l := ids("/api/v1/queues?station=all"); !l[a1.Live.Queue.ID] || !l[a2.Live.Queue.ID] {
-		t.Fatal("GET /queues?station=all without the DJ queues")
+	if l := ids("/api/v1/queues?station=all"); !l[a1.Live.Queue.ID] || !l[a2.Live.Queue.ID] || !l[a3.Live.Queue.ID] {
+		t.Fatalf("GET /queues?station=all missing DJ queues: %v", l)
 	}
 	e.do("GET", "/api/v1/queues?station=liked", "", 400, nil)
 }

@@ -117,50 +117,23 @@ func albumPassesWalk(a albumTrackSet, plays []albumPlay, skip map[int64]bool) ([
 // isPassTailSong reports whether songID at time at is the left-out track of the album's latest completed pass
 // within tailWindow (before any other track), so listening to the closer does not reopen Continue Listening.
 func isPassTailSong(ctx context.Context, db q, user, album, songID string, at int64) bool {
-	a := albumTrackSet{dur: map[string]int64{}}
-	rows, err := db.QueryContext(ctx, "SELECT id, duration_ms FROM songs WHERE album_id = ? AND removed_at IS NULL AND hidden_at IS NULL", album)
+	a, err := loadAlbumTracks(ctx, db, album)
+	if err != nil || len(a.dur) == 0 {
+		return false
+	}
+	plays, err := loadAlbumPlays(ctx, db, user, album)
 	if err != nil {
 		return false
 	}
-	for rows.Next() {
-		var id string
-		var d int64
-		if err := rows.Scan(&id, &d); err != nil {
-			rows.Close()
-			return false
-		}
-		a.dur[id] = max(d, 0)
-		a.total += max(d, 0)
-	}
-	rows.Close()
-	if len(a.dur) == 0 {
-		return false
-	}
-	prows, err := db.QueryContext(ctx, "SELECT p.rowid, p.song_id, p.played_at FROM songs s JOIN plays p ON p.song_id = s.id "+
-		"WHERE s.album_id = ? AND p.user_id = ? AND s.removed_at IS NULL AND s.hidden_at IS NULL ORDER BY p.played_at, p.rowid",
-		album, user)
-	if err != nil {
-		return false
-	}
-	var plays []albumPlay
-	for prows.Next() {
-		var p albumPlay
-		if err := prows.Scan(&p.rowid, &p.song, &p.at); err != nil {
-			prows.Close()
-			return false
-		}
-		plays = append(plays, p)
-	}
-	prows.Close()
 	_, _, tail, tailAt, absorbedTail, absorbedAt := albumPassesWalk(a, plays, nil)
 	return (tail == songID && at >= tailAt && at-tailAt <= tailWindow) ||
 		(absorbedTail == songID && at >= absorbedAt && at-absorbedAt <= tailWindow)
 }
 
 // loadAlbumTracks reads the album's visible tracks.
-func loadAlbumTracks(tx *store.Tx, album string) (albumTrackSet, error) {
+func loadAlbumTracks(ctx context.Context, db q, album string) (albumTrackSet, error) {
 	a := albumTrackSet{dur: map[string]int64{}}
-	rows, err := tx.Query("SELECT id, duration_ms FROM songs WHERE album_id = ? AND removed_at IS NULL AND hidden_at IS NULL", album)
+	rows, err := db.QueryContext(ctx, "SELECT id, duration_ms FROM songs WHERE album_id = ? AND removed_at IS NULL AND hidden_at IS NULL", album)
 	if err != nil {
 		return a, err
 	}
@@ -178,8 +151,8 @@ func loadAlbumTracks(tx *store.Tx, album string) (albumTrackSet, error) {
 }
 
 // loadAlbumPlays reads the plays of the album's visible tracks in walk order (index plays_song_at).
-func loadAlbumPlays(tx *store.Tx, user, album string) ([]albumPlay, error) {
-	rows, err := tx.Query("SELECT p.rowid, p.song_id, p.played_at FROM songs s JOIN plays p ON p.song_id = s.id "+
+func loadAlbumPlays(ctx context.Context, db q, user, album string) ([]albumPlay, error) {
+	rows, err := db.QueryContext(ctx, "SELECT p.rowid, p.song_id, p.played_at FROM songs s JOIN plays p ON p.song_id = s.id "+
 		"WHERE s.album_id = ? AND p.user_id = ? AND s.removed_at IS NULL AND s.hidden_at IS NULL ORDER BY p.played_at, p.rowid",
 		album, user)
 	if err != nil {
@@ -208,13 +181,13 @@ type albumGain struct {
 
 // addAlbumPlays adds to user's album the passes the rows in fresh add to the walk of user's plays (BP-CONN-31 rule 5):
 // playCount and lastListenedAt = the newest pass (never moved back). Nothing when they add none.
-func addAlbumPlays(tx *store.Tx, user, album string, fresh map[int64]bool) (albumGain, error) {
+func addAlbumPlays(ctx context.Context, tx *store.Tx, user, album string, fresh map[int64]bool) (albumGain, error) {
 	g := albumGain{album: album}
-	a, err := loadAlbumTracks(tx, album)
+	a, err := loadAlbumTracks(ctx, tx, album)
 	if err != nil || len(a.dur) == 0 {
 		return g, err
 	}
-	plays, err := loadAlbumPlays(tx, user, album)
+	plays, err := loadAlbumPlays(ctx, tx, user, album)
 	if err != nil {
 		return g, err
 	}

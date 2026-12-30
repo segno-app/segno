@@ -18,7 +18,6 @@ index plays_song_at ON plays: CREATE INDEX plays_song_at ON plays(song_id,played
 index plays_user_instance ON plays: CREATE UNIQUE INDEX plays_user_instance ON plays(user_id,play_id)
 index queues_lease_device ON queues: CREATE UNIQUE INDEX queues_lease_device ON queues(lease_device)WHERE lease_id IS NOT NULL
 index queues_user ON queues: CREATE INDEX queues_user ON queues(user_id)
-index queues_user_station ON queues: CREATE UNIQUE INDEX queues_user_station ON queues(user_id,station)WHERE station IS NOT NULL
 index resume_log_seq ON resume_log: CREATE INDEX resume_log_seq ON resume_log(user_id,seq)
 index resume_points_updated ON resume_points: CREATE INDEX resume_points_updated ON resume_points(user_id,updated_at)
 index song_artists_artist ON song_artists: CREATE INDEX song_artists_artist ON song_artists(artist_id)

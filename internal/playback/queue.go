@@ -26,7 +26,6 @@ const (
 	MaxItems      = 10000
 	maxName       = 100
 	ActiveTTL     = 70 * time.Second
-	LeaseTTL      = ActiveTTL
 	HeartbeatMs   = 30_000
 	FinishedTTL   = 2 * 24 * time.Hour
 	IdleTTL       = 14 * 24 * time.Hour
@@ -53,7 +52,6 @@ type Service struct {
 	pubMu    sync.Mutex // serializes DB write + event publish in commit order
 	refillMu sync.Mutex // one station refill at a time
 	wake     chan struct{}
-	lastLive map[string][2]string
 	liveMu   map[string]*sync.Mutex
 	gone     map[string]int64
 	eoqMu    sync.Mutex
@@ -779,12 +777,8 @@ func newRow(user, device, name string, items []string, now int64) *row {
 	return r
 }
 
-func (s *Service) List(ctx context.Context, user, viewer string, withItems, withStation bool) ([]*Queue, error) {
-	cond := " AND station IS NULL"
-	if withStation {
-		cond = ""
-	}
-	list, err := scanRows(s.St.R.QueryContext(ctx, "SELECT "+rowCols+" FROM queues WHERE user_id = ?"+cond+
+func (s *Service) List(ctx context.Context, user, viewer string, withItems, _ bool) ([]*Queue, error) {
+	list, err := scanRows(s.St.R.QueryContext(ctx, "SELECT "+rowCols+" FROM queues WHERE user_id = ?"+
 		" ORDER BY coalesce(played_at, updated_at) DESC, id", user))
 	if err != nil {
 		return nil, err
@@ -843,15 +837,18 @@ type PlayerRef struct {
 }
 
 type storedDevice struct {
-	Name, Platform, Kind string
-	Found                bool
+	Name, Platform, App, Version, Kind string
+	Found                              bool
 }
 
 func lookupDevice(ctx context.Context, db q, device string) storedDevice {
 	var d storedDevice
+	if device == "" {
+		return d
+	}
 	var kind string
-	d.Found = db.QueryRowContext(ctx, "SELECT name, platform, kind_reported FROM devices WHERE id = ?", device).
-		Scan(&d.Name, &d.Platform, &kind) == nil
+	d.Found = db.QueryRowContext(ctx, "SELECT name, platform, app, app_version, kind_reported FROM devices WHERE id = ?", device).
+		Scan(&d.Name, &d.Platform, &d.App, &d.Version, &kind) == nil
 	d.Kind = devkind.Effective(kind)
 	return d
 }
@@ -866,18 +863,36 @@ func (d storedDevice) ref(id string) *PlayerRef {
 }
 
 func (s *Service) deviceName(ctx context.Context, db q, device string) string {
-	var n string
-	db.QueryRowContext(ctx, "SELECT name FROM devices WHERE id = ?", device).Scan(&n)
-	return n
+	return lookupDevice(ctx, db, device).Name
 }
 
 func (s *Service) deviceClient(ctx context.Context, db q, device string) string {
-	var app, version, kind string
-	if device == "" || db.QueryRowContext(ctx,
-		"SELECT app, app_version, kind_reported FROM devices WHERE id = ?", device).Scan(&app, &version, &kind) != nil {
+	d := lookupDevice(ctx, db, device)
+	if !d.Found {
 		return ""
 	}
-	return devkind.Client(app, version, devkind.Effective(kind))
+	return devkind.Client(d.App, d.Version, d.Kind)
+}
+
+func dropEntries(items, entryIDs []string, idx int, drop func(int) bool) ([]string, []string, int) {
+	kept := make([]string, 0, len(items))
+	keptIDs := make([]string, 0, len(entryIDs))
+	at := 0
+	for i, it := range items {
+		if drop(i) {
+			continue
+		}
+		if i < idx {
+			at++
+		}
+		kept = append(kept, it)
+		if i < len(entryIDs) {
+			keptIDs = append(keptIDs, entryIDs[i])
+		} else {
+			keptIDs = append(keptIDs, newEntryID())
+		}
+	}
+	return kept, keptIDs, at
 }
 
 func equal(a, b []string) bool {

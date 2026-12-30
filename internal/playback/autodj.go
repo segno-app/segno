@@ -135,13 +135,9 @@ var ErrNoAlbum = errors.New("no such album")
 // SetDislike adds (on) or removes the user's dislike of album on station (REQ-DJ-02, BP-DJ-01): a disliked album is never
 // picked or counted on that station. Both are idempotent; removing needs no album, so a removed album can be undone.
 // A dislike is not a skip (BP-DJ-01): it also deletes the user's serves of the album on that station, so the album
-// is not pending, abandoned or skipped anywhere and its rotation on the other stations goes by its listens alone. A
-// dislike also takes the album out of the station's parked DJ queue (dropDisliked).
+// is not pending, abandoned or skipped anywhere and its rotation on the other stations goes by its listens alone.
 func (s *Service) SetDislike(ctx context.Context, user, station, album string, on bool) error {
-	if err := s.RecordDislike(ctx, user, station, album, on); err != nil || !on {
-		return err
-	}
-	return s.dropDisliked(ctx, user, station, album) // out of the station's parked queue at once (BP-CONN-34 rule 4)
+	return s.RecordDislike(ctx, user, station, album, on)
 }
 
 // RecordDislike is SetDislike's database rows alone: it touches no queue, lease or live state, so a second process
@@ -369,10 +365,8 @@ func halfListened(lastPlays []int64, n int) int64 {
 }
 
 // AutoDJNext picks the station's next album for user (with the fallbacks of nextAlbumID), records it as served and returns it with its visible songs.
-// exclude are the albums already in the station's queue; the albums still to play in the user's other DJ queues are
-// left out too, without their artists (parkedAlbums, BP-CONN-34 rule 5); skipped marks that album's last serve on this station as
-// skipped (Skip Album; the left-early rule records its skips in afterHolderWrite), unless the user disliked it there
-// (recordSkip).
+// exclude are the albums already in the station's queue; skipped marks that album's last serve on this station as
+// skipped (Skip Album), unless the user disliked it there (recordSkip).
 func (s *Service) AutoDJNext(ctx context.Context, user, station string, exclude []string, skipped string) (*catalog.Album, []*catalog.Song, error) {
 	if stationCond(station) == "" {
 		return nil, nil, ErrNoStation
@@ -383,11 +377,7 @@ func (s *Service) AutoDJNext(ctx context.Context, user, station string, exclude 
 			return nil, nil, err
 		}
 	}
-	parked, err := parkedAlbums(ctx, s.St.R, user, station)
-	if err != nil {
-		return nil, nil, err
-	}
-	id, err := s.nextAlbumID(ctx, user, station, exclude, parked, now, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+	id, err := s.nextAlbumID(ctx, user, station, exclude, now, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -409,16 +399,15 @@ func (s *Service) AutoDJNext(ctx context.Context, user, station string, exclude 
 // on the station it asked.
 const djFallback = "liked"
 
-// nextAlbumID is the station's pick with the fallbacks; parked albums are never candidates, and the random last resort
-// takes one only when nothing else is left. ErrNothingToPlay only when every album is in exclude.
-func (s *Service) nextAlbumID(ctx context.Context, user, station string, exclude []string, parked map[string]bool, now time.Time,
+// nextAlbumID is the station's pick with the fallbacks. ErrNothingToPlay only when every album is in exclude.
+func (s *Service) nextAlbumID(ctx context.Context, user, station string, exclude []string, now time.Time,
 	rnd *rand.Rand) (string, error) {
 	chain := []string{station}
 	if station != djFallback {
 		chain = append(chain, djFallback)
 	}
 	for _, st := range chain {
-		cands, blocked, err := s.djCandidates(ctx, user, st, stationCond(st), exclude, parked, now)
+		cands, blocked, err := s.djCandidates(ctx, user, st, stationCond(st), exclude, now)
 		if err != nil {
 			return "", err
 		}
@@ -435,25 +424,18 @@ func (s *Service) nextAlbumID(ctx context.Context, user, station string, exclude
 		return "", err
 	}
 	defer rows.Close()
-	var ids, held []string
+	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return "", err
 		}
-		switch {
-		case ex[id]:
-		case parked[id]:
-			held = append(held, id)
-		default:
+		if !ex[id] {
 			ids = append(ids, id)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return "", err
-	}
-	if len(ids) == 0 {
-		ids = held
 	}
 	if len(ids) == 0 {
 		return "", ErrNothingToPlay
@@ -474,9 +456,9 @@ func (s *Service) recordSkip(ctx context.Context, user, station, album string, n
 	})
 }
 
-// djCandidates loads the station's albums (minus exclude and parked) with their derived state, and the blocked artists:
+// djCandidates loads the station's albums (minus exclude) with their derived state, and the blocked artists:
 // those of the station's last serves and of the albums in exclude. A few thousand albums and ~30 000 songs: read whole.
-func (s *Service) djCandidates(ctx context.Context, user, station, cond string, exclude []string, parked map[string]bool,
+func (s *Service) djCandidates(ctx context.Context, user, station, cond string, exclude []string,
 	now time.Time) ([]djCandidate, map[string]bool, error) {
 	db := s.St.R
 	each := func(query string, fn func(*sql.Rows) error, args ...any) error {
@@ -564,7 +546,7 @@ func (s *Service) djCandidates(ctx context.Context, user, station, cond string, 
 		if err := r.Scan(&c.ID, &c.Added, &c.Rating, &n); err != nil {
 			return err
 		}
-		if ex[c.ID] || parked[c.ID] {
+		if ex[c.ID] {
 			return nil
 		}
 		c.Artists = artists[c.ID]

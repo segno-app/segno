@@ -7,6 +7,22 @@ import (
 
 // BP-CONN-40: a DJ's queue is edited like any other while the DJ stays on.
 
+func (e *env) albumsOf(r *row) []string {
+	var out []string
+	for _, a := range albumIDs(e.ctx, e.s.St.R, r.items) {
+		if a == nil {
+			out = append(out, "")
+		} else {
+			out = append(out, *a)
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	return slices.Contains(list, s)
+}
+
 func outsider(albums []string) string {
 	for _, c := range [][2]string{{"al_1", "so_1"}, {"al_2", "so_3"}, {"al_3", "so_5"}} {
 		if !contains(albums, c[0]) {

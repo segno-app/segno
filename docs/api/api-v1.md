@@ -987,7 +987,7 @@ or `PATCH /queues`.
 | `POST /api/v1/live/command` | Single-step playback, transfer, load, switch, edit (`edit_insert`/`edit_remove`/`edit_move`), repeat, shuffle and station commands (§7.9.5). |
 | `PATCH /api/v1/live/playback` | The active player's position heartbeats, track advances, seeks and pause/stop reports (§7.6). |
 | `POST /api/v1/live/save-as-playlist` | Save a queue as a playlist (§7.9.15). |
-| `GET /api/v1/queues` | Summaries (no `entries`), last played first: by `playedAt` desc, a queue never played by its `updatedAt`. `ETag` = hash of all `(id, version)`. `include=entries` adds `entries`, `include=runs` adds `runs` (§7.1); both may be given (`include=entries,runs`). With `runs` the ETag also covers the runs (album names and covers change without a new queue version). DJ queues (§10.1) are left out; `station=all` includes them (any other `station` value is `400`). |
+| `GET /api/v1/queues` | Summaries (no `entries`), last played first: by `playedAt` desc, a queue never played by its `updatedAt`. `ETag` = hash of all `(id, version)`. `include=entries` adds `entries`, `include=runs` adds `runs` (§7.1); both may be given (`include=entries,runs`). With `runs` the ETag also covers the runs (album names and covers change without a new queue version). Includes DJ queues (§10.1), identifiable by `station` and named after their station (`station=all` is accepted as a no-op; any other `station` value is `400`). |
 | `GET /api/v1/queues/{id}` | One queue (with `entries`); `include=songs` adds `songs: {songId: Song}`, a map unlike the arrays of albums and playlists, because a queue may hold the same song twice. `include=runs` adds `runs` (§7.1). The `ETag` stays the version; with `include=songs` or `include=runs` the answer is never `304`. |
 
 Queue contents change only through Segno: `live/command` (`edit_insert`, `edit_remove`, `edit_move`, `load`, `new`,
@@ -1842,29 +1842,16 @@ its own and has no resume logic; it always sends `load {stationId}`.
   live. A new station gets its queue the same way.
 - **Choosing a DJ** (`load {stationId}`) switches to its queue as `switch` does (§7.9.5): same `id`, no
   `queue.created`, items and place kept, the song playing until then settled first, the Play rule as for `switch`, the
-  lease moved. A DJ queue another device plays is taken over at its place, never copied. Choosing the live DJ while it
-  plays, or with nothing to change, is `play` (a playing holder keeps its place). When the current album is the queue's
-  last, the switch appends the next one in the same step (the refill, §7.9.5).
-- **Long breaks:** a DJ queue untouched (the later of `updatedAt`, `positionAt` and `playedAt`) for up to 12 hours
-  continues at the exact song and position. After longer, it continues on the same item with its song from 0:00 (a new
-  start of the song, §7.9.13).
-- **No stale albums:** on the switch Segno drops every album that was disliked on that station, removed from the
-  library, or counted an album play in another queue since the DJ queue was last touched; a dropped current album
-  moves the cursor to the first item after it at 0:00 (`queue.updated {itemsChanged: true}`, `version` +1, `updatedBy`
-  = the caller). A dislike on a station also drops the album from that station's parked queue at once (`version` +1,
-  `updatedAt` kept; emptied when nothing follows). A finished DJ queue, or one with nothing left to play, starts with
-  two fresh albums in the same queue.
-- **Parking is not skipping:** leaving a DJ for another queue (`load`, `new`, `switch`) records no skip; only Skip Album
-  and the left-early rule inside the DJ queue do (§7.9.5; Thumbs-down is no skip). Skip Album is the way to a new album
-  instead of the parked one.
-- `GET /queues` leaves DJ queues out; `GET /queues?station=all` includes them. The other queue endpoints
-  (`GET /queues/{id}`, the holder's `PATCH …/playback`) work on them by `id`, and their events stay `queue.*`,
-  recognisable by `station`. No plain queue gets a `station`. A station needs no stop: playing anything else
-  makes another queue live, and the DJ queue waits for the next start of its station.
-- Retention (§7.8): a DJ queue untouched for 14 days is deleted (`queue.deleted`) like any queue; the next start of its
-  station is fresh. The live queue and a leased queue are kept.
-- The end-of-queue switch (§7.9.12) continues the set station's DJ queue by the same rules.
-- Polling without push (§11.3): `GET /queues?station=all` with `If-None-Match`.
+- Starting a station (`load {stationId}`) creates a fresh DJ queue named after the station (`station` set) with two
+  albums and makes it live (choosing the station that is already live and playing keeps the live queue).
+- DJ queues appear in `GET /queues` like any other queue (`station=all` is accepted as a no-op), identifiable by
+  `station` and carrying the station's name, so switching back to an earlier DJ queue via `switch` resumes it with its
+  station active.
+- Leaving a DJ for another queue (`load`, `new`, `switch`) records no skip; only `skipAlbum` does (`dislike` records a
+  dislike, not a skip).
+- Retention (§7.8): DJ queues age and cap like any other queue (14 days idle, 2 days finished, 200-queue safety cap;
+  the live queue and active queues are exempt).
+- The end-of-queue switch (§7.9.12) creates a fresh DJ queue for the configured station on the finishing device.
 
 ## 11. Push channel
 

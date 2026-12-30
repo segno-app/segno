@@ -141,7 +141,7 @@ func (s *Service) UploadPlays(ctx context.Context, user, device string, plays []
 		completedAt := map[string]int64{}
 		absorbedRows := map[int64]bool{}
 		for _, a := range albums {
-			g, err := addAlbumPlays(tx, user, a, fresh[a])
+			g, err := addAlbumPlays(ctx, tx, user, a, fresh[a])
 			if err != nil {
 				return err
 			}

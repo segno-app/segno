@@ -92,7 +92,7 @@ func TestCalmEnergyStations(t *testing.T) {
 	dislike("u1", "calm", "calm3", true)
 	isCand := func(user, station, id string) bool {
 		t.Helper()
-		cs, _, err := s.djCandidates(ctx, user, station, stationCond(station), nil, nil, time.Now())
+		cs, _, err := s.djCandidates(ctx, user, station, stationCond(station), nil, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,7 +192,7 @@ func TestDislikeIsNotASkip(t *testing.T) {
 	}
 	cand := func(station, album string) *djCandidate {
 		t.Helper()
-		cs, _, err := s.djCandidates(ctx, "u1", station, stationCond(station), nil, nil, now)
+		cs, _, err := s.djCandidates(ctx, "u1", station, stationCond(station), nil, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,7 +279,7 @@ func TestStationFallback(t *testing.T) {
 	rnd := rand.New(rand.NewPCG(1, 2))
 	next := func(station string, exclude ...string) (string, error) {
 		t.Helper()
-		return s.nextAlbumID(ctx, "u1", station, exclude, nil, time.Now(), rnd)
+		return s.nextAlbumID(ctx, "u1", station, exclude, time.Now(), rnd)
 	}
 	for _, station := range []string{"unlistened", "energy", "liked"} { // no unrated, no 4★: both fall back to Liked
 		if id, err := next(station); err != nil || id != "liked" {
@@ -321,7 +321,7 @@ func TestSkippedAlbumIsLastResort(t *testing.T) {
 	}
 	next := func(exclude ...string) string {
 		t.Helper()
-		id, err := s.nextAlbumID(ctx, "u1", "liked", exclude, nil, now, rnd)
+		id, err := s.nextAlbumID(ctx, "u1", "liked", exclude, now, rnd)
 		if err != nil {
 			t.Fatal(err)
 		}

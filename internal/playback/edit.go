@@ -6,54 +6,18 @@ import (
 	"errors"
 )
 
-// Shared Auto-DJ-aware queue edit runner for POST /api/v1/live/command (edit_insert, edit_remove, edit_move).
-// A DJ queue's edit gets the station's next album in the same write when it leaves the current item in the last
-// album run (BP-CONN-40).
+// Shared queue edit runner for POST /api/v1/live/command (edit_insert, edit_remove, edit_move).
+// If an edit leaves a DJ queue's current item in its last album run, refill appends the next album right after commit.
 
 type editMutate func(ctx context.Context, tx *sql.Tx, r *row) (items, eids []string, ranks []int64, cur int, curGone, changed bool, err error)
 
-// errMismatch marks a missing entryId or stale target index (editWrite attaches the current queue).
+// errMismatch marks a missing entryId or stale target index (editWith attaches the current queue).
 var errMismatch = &ErrConflict{Code: "index_mismatch"}
-
-type djPick struct {
-	queue, station string
-	exclude        []string
-	add            []string
-	done           bool
-}
 
 func (s *Service) editWith(ctx context.Context, user, device, op string, mutate editMutate) (*CommandResponse, error) {
 	res := &CommandResponse{}
-	locked := false
-	if live, _ := liveRow(ctx, s.St.R, user); live != nil && live.stationID() != "" && s.Cat != nil {
-		s.refillMu.Lock()
-		locked = true
-	}
-	defer func() {
-		if locked {
-			s.refillMu.Unlock()
-		}
-	}()
-	var pick *djPick
-	for {
-		err := s.editWrite(ctx, user, device, op, mutate, res, &pick, locked)
-		switch {
-		case errors.Is(err, errNeedLock):
-			s.refillMu.Lock()
-			locked = true
-		case errors.Is(err, errNeedRefill):
-			if pick.add, err = s.stationAlbums(ctx, user, pick.station, pick.exclude, 1); err != nil && !errors.Is(err, ErrNothingToPlay) {
-				return nil, err
-			}
-			pick.done = true
-		default:
-			return res, err
-		}
-	}
-}
-
-func (s *Service) editWrite(ctx context.Context, user, device, op string, mutate editMutate, res *CommandResponse, pick **djPick, locked bool) error {
-	return s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
+	var refillQueue string
+	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
 		if err != nil {
 			return err
@@ -72,33 +36,6 @@ func (s *Service) editWrite(ctx context.Context, user, device, op string, mutate
 		}
 		if err := checkItems(ctx, tx, items); err != nil {
 			return err
-		}
-		if st := r.stationID(); st != "" && s.Cat != nil && inLastAlbum(albumIDs(ctx, tx, items), cur) {
-			p := *pick
-			switch {
-			case !locked:
-				return errNeedLock
-			case p == nil || !p.done && (p.queue != r.id || p.station != st):
-				*pick = &djPick{queue: r.id, station: st,
-					exclude: distinctAlbums(append(albumIDs(ctx, tx, before), albumIDs(ctx, tx, items)...))}
-				return errNeedRefill
-			case p.done && p.queue == r.id && p.station == st && len(p.add) > 0 && len(items)+len(p.add) <= MaxItems:
-				if err := checkItems(ctx, tx, p.add); err != nil {
-					return err
-				}
-				next := int64(len(items))
-				for _, rk := range ranks {
-					next = max(next, rk+1)
-				}
-				for i, so := range p.add {
-					items = append(items, so)
-					eids = append(eids, newEntryID())
-					if ranks != nil {
-						ranks = append(ranks, next+int64(i))
-					}
-				}
-				s.info("station refill", "queue", r.id, "station", st, "added", len(p.add))
-			}
 		}
 		read := r.version
 		live := r.livePos(ctx, tx, now)
@@ -133,10 +70,23 @@ func (s *Service) editWrite(ctx context.Context, user, device, op string, mutate
 		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
 			return err
 		}
+		if r.stationID() != "" && s.Cat != nil && inLastAlbum(albumIDs(ctx, tx, r.items), r.idx) {
+			refillQueue = r.id
+		}
 		ev.live(user, true)
 		res.Live = s.liveView(ctx, tx, user, device, r, true)
 		s.info("live edit", "op", op, "queue", r.id, "device", s.deviceName(ctx, tx, device),
 			"itemsVersion", r.itemsVersion, "items", len(r.items))
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	if refillQueue != "" {
+		s.refill(context.WithoutCancel(ctx), user, device, refillQueue, false)
+		if r, lerr := load(ctx, s.St.R, user, refillQueue); lerr == nil {
+			res.Live = s.liveView(ctx, s.St.R, user, device, r, true)
+		}
+	}
+	return res, nil
 }

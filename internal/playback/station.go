@@ -8,9 +8,9 @@ import (
 	"net/http"
 )
 
-// Stations in the Connect v2 flow: each station has its own queue per user (BP-CONN-34).
-// load {stationId} switches to it, refills when entering the last album, prunes played albums, and
-// handles Skip Album, Dislike, and single-step end-of-queue station activation.
+// Stations in Connect v2: load {stationId} creates a fresh DJ queue with two albums (or keeps the live queue if
+// that station is already playing), refills when entering the last album, prunes played albums, and handles
+// Skip Album, Dislike, and end-of-queue station activation. DJ queues appear in GET /queues like any other queue.
 
 func stationByID(id string) *Station {
 	for i := range Stations {
@@ -21,12 +21,6 @@ func stationByID(id string) *Station {
 	return nil
 }
 
-var (
-	errNeedPick   = errors.New("station start: fresh albums needed")
-	errNeedRefill = errors.New("station start: the next album needed")
-	errNeedLock   = errors.New("edit: a DJ queue's refill needs refillMu")
-)
-
 func (s *Service) startStation(ctx context.Context, user, device string, in CommandInput) (*CommandResponse, int, error) {
 	st := stationByID(in.StationID)
 	if st == nil {
@@ -34,62 +28,37 @@ func (s *Service) startStation(ctx context.Context, user, device string, in Comm
 	}
 	s.refillMu.Lock()
 	defer s.refillMu.Unlock()
-	var picked, add []string
-	pick := false
-	for attempt := 0; ; attempt++ {
-		cur, err := djQueue(ctx, s.St.R, user, st.ID)
-		if err != nil {
-			return nil, 0, err
-		}
-		live, err := liveRow(ctx, s.St.R, user)
-		if err != nil {
-			return nil, 0, err
-		}
-		if eoqStale(live, in) {
-			return nil, 0, errSwitchStale
-		}
-		need := cur == nil
-		if cur != nil {
-			playing := in.onlyAfter == "" && live != nil && live.id == cur.id && cur.leased() && cur.state == "playing"
-			p, err := djPlan(ctx, s.St.R, cur, s.Now().UnixMilli())
-			if err != nil {
-				return nil, 0, err
-			}
-			need = p.fresh && !playing
-			if p.last && !p.fresh && add == nil && !playing {
-				add = []string{}
-				if a, err := s.stationAlbums(ctx, user, st.ID, distinctAlbums(albumIDs(ctx, s.St.R, p.items)), 1); err == nil {
-					add = a
-				} else if !errors.Is(err, ErrNothingToPlay) {
-					return nil, 0, err
-				}
-			}
-		}
-		if (need || pick) && picked == nil {
-			if picked, err = s.stationAlbums(ctx, user, st.ID, nil, 2); err != nil {
-				return nil, 0, err
-			}
-		}
-		if attempt > 0 && add == nil {
-			add = []string{}
-		}
-		res, err := s.switchStation(ctx, user, device, st, in, picked, add)
-		if attempt == 0 && (errors.Is(err, errNeedPick) || errors.Is(err, errNeedRefill)) {
-			pick = errors.Is(err, errNeedPick)
-			continue
-		}
-		return res, http.StatusOK, err
+
+	live, err := liveRow(ctx, s.St.R, user)
+	if err != nil {
+		return nil, 0, err
 	}
-}
+	if eoqStale(live, in) {
+		return nil, 0, errSwitchStale
+	}
+	// If this station is already live and actively playing (explicit load), keep the live queue.
+	if in.onlyAfter == "" && live != nil && live.stationID() == st.ID && live.leased() && live.state == "playing" {
+		var resp *CommandResponse
+		err := s.commitNoPlayer(ctx, user, func(tx *sql.Tx, now int64, ev *events) error {
+			cur, err := liveRow(ctx, tx, user)
+			if err != nil {
+				return err
+			}
+			if cur == nil {
+				return errNoLive
+			}
+			return s.startLive(ctx, tx, user, device, in, cur, cur, now, ev, &resp)
+		})
+		return resp, http.StatusOK, err
+	}
 
-func eoqStale(live *row, in CommandInput) bool {
-	return in.onlyAfter != "" && (live == nil || live.id != in.onlyAfter || !live.finished || live.leased())
-}
-
-func (s *Service) switchStation(ctx context.Context, user, device string, st *Station, in CommandInput, picked, add []string) (*CommandResponse, error) {
+	picked, err := s.stationAlbums(ctx, user, st.ID, nil, 2)
+	if err != nil {
+		return nil, 0, err
+	}
 	var resp *CommandResponse
-	err := s.commitNoPlayer(ctx, user, func(tx *sql.Tx, now int64, ev *events) error {
-		if err := checkItems(ctx, tx, append(append([]string{}, picked...), add...)); err != nil {
+	err = s.commitNoPlayer(ctx, user, func(tx *sql.Tx, now int64, ev *events) error {
+		if err := checkItems(ctx, tx, picked); err != nil {
 			return err
 		}
 		old, err := liveRow(ctx, tx, user)
@@ -99,72 +68,20 @@ func (s *Service) switchStation(ctx context.Context, user, device string, st *St
 		if eoqStale(old, in) {
 			return errSwitchStale
 		}
-		r, err := djQueue(ctx, tx, user, st.ID)
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			if picked == nil {
-				return errNeedPick
-			}
-			s.disarmAfter(ev, user, in)
-			r = newRow(user, device, st.Name, picked, now)
-			r.station = sql.NullString{String: st.ID, Valid: true}
-			if err := s.create(ctx, tx, r, now, ev); err != nil {
-				return err
-			}
-			s.info("station started", "queue", r.id, "station", st.ID, "items", len(picked))
-			return s.startLive(ctx, tx, user, device, in, old, r, now, ev, &resp)
-		}
-		p, err := djPlan(ctx, tx, r, now)
-		if err != nil {
-			return err
-		}
-		isLive := in.onlyAfter == "" && old != nil && old.id == r.id
-		if isLive && r.leased() && r.state == "playing" {
-			return s.startLive(ctx, tx, user, device, in, old, r, now, ev, &resp)
-		}
-		if p.fresh && picked == nil {
-			return errNeedPick
-		}
-		if !p.fresh && p.last && len(add) > 0 {
-			if start := pruneStart(albumIDs(ctx, tx, p.items), p.idx); start > 0 {
-				p.items, p.entryIDs, p.idx = p.items[start:], p.entryIDs[start:], p.idx-start
-			}
-			p.items = append(append([]string{}, p.items...), add...)
-			p.entryIDs = append(append([]string{}, p.entryIDs...), makeEntryIDs(len(add))...)
-			p.dropped = true
-		} else if !p.fresh && p.last && add == nil {
-			return errNeedRefill
-		}
-		if isLive && !p.changed() {
-			return s.startLive(ctx, tx, user, device, in, old, r, now, ev, &resp)
-		}
 		s.disarmAfter(ev, user, in)
-		if p.changed() {
-			read := r.version
-			if p.fresh {
-				p.items, p.entryIDs, p.idx, p.pos, p.moved = picked, makeEntryIDs(len(picked)), 0, 0, true
-			}
-			if p.moved || p.restart {
-				r.pos, r.posAt = p.pos, now
-				r.rotatePlayInstance()
-			}
-			if p.fresh || p.dropped {
-				r.items, r.entryIDs, r.ranks = p.items, p.entryIDs, nil
-				r.itemsVersion++
-			}
-			r.idx, r.finished = p.idx, false
-			r.byDevice(device, now)
-			if err := save(tx, r, read); err != nil {
-				return err
-			}
+		r := newRow(user, device, st.Name, picked, now)
+		r.station = sql.NullString{String: st.ID, Valid: true}
+		if err := s.create(ctx, tx, r, now, ev); err != nil {
+			return err
 		}
-		sw := in
-		sw.QueueID, sw.Index, sw.PositionMs = r.id, nil, nil
-		return s.switchIn(ctx, tx, user, device, sw, now, ev, &resp)
+		s.info("station started", "queue", r.id, "station", st.ID, "items", len(picked))
+		return s.startLive(ctx, tx, user, device, in, old, r, now, ev, &resp)
 	})
-	return resp, err
+	return resp, http.StatusOK, err
+}
+
+func eoqStale(live *row, in CommandInput) bool {
+	return in.onlyAfter != "" && (live == nil || live.id != in.onlyAfter || !live.finished || live.leased())
 }
 
 func (s *Service) disarmAfter(ev *events, user string, in CommandInput) {
@@ -225,7 +142,7 @@ func pruneStart(albums []*string, idx int) int {
 	return start
 }
 
-func (s *Service) refill(ctx context.Context, user, device, id string) {
+func (s *Service) refill(ctx context.Context, user, device, id string, prune bool) {
 	if s.Cat == nil {
 		return
 	}
@@ -263,10 +180,12 @@ func (s *Service) refill(ctx context.Context, user, device, id string) {
 			return nil
 		}
 		read := r.version
-		if start := pruneStart(albums, r.idx); start > 0 {
-			r.items, r.entryIDs, r.idx = r.items[start:], r.entryIDs[start:], r.idx-start
-			if r.ranks != nil {
-				r.ranks = r.ranks[start:]
+		if prune {
+			if start := pruneStart(albums, r.idx); start > 0 {
+				r.items, r.entryIDs, r.idx = r.items[start:], r.entryIDs[start:], r.idx-start
+				if r.ranks != nil {
+					r.ranks = r.ranks[start:]
+				}
 			}
 		}
 		next := int64(len(r.items))
@@ -373,7 +292,7 @@ func (s *Service) djSkip(ctx context.Context, user, device string, dislike bool,
 func (s *Service) capQueues(ctx context.Context, tx *sql.Tx, user string, _ *events) error {
 	live := getLiveState(ctx, tx, user).queueID
 	rows, err := tx.QueryContext(ctx,
-		"SELECT id FROM queues WHERE user_id = ? AND station IS NULL AND lease_device IS NULL AND id != ? "+
+		"SELECT id FROM queues WHERE user_id = ? AND lease_device IS NULL AND id != ? "+
 			"ORDER BY coalesce(played_at, updated_at) DESC, id LIMIT -1 OFFSET ?", user, live, QueueKeep)
 	if err != nil {
 		return err

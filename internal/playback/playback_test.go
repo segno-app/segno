@@ -671,38 +671,47 @@ func TestUploadPlaysDrainsOversizedBatch(t *testing.T) {
 	}
 }
 
-func TestStationLongBreakRestartPreservesEntryIDs(t *testing.T) {
+func TestStationStartsFreshAndAppearsInQueues(t *testing.T) {
 	e := newEnv(t)
 	q, _ := e.station()
-	origVersion := q.ItemsVersion
 	origIDs := make([]string, len(*q.Entries))
 	for i, en := range *q.Entries {
 		origIDs[i] = en.EntryID
 	}
 
-	// Play 30 s, pause, wait > 12 hours, then restart station.
+	// Play 30 s, pause, then start the same station again -> fresh DJ queue; old one stays in Queues list.
 	e.advance(30 * time.Second)
 	e.patch("phone", PlaybackPatch{
 		QueueID: q.ID, EntryID: &origIDs[0], SongID: &(*q.Entries)[0].SongID, Index: ptr(0),
 		PositionMs: 30_000, PlayInstanceID: &q.Playback.PlayInstanceID,
 	})
 	e.cmd("phone", CommandInput{Action: "pause"})
-	e.advance(DJRestartAfter + time.Hour)
 
-	restarted := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
-	if restarted.Playback.PositionMs != 0 {
-		t.Fatalf("expected restart at 0ms, got %d", restarted.Playback.PositionMs)
+	fresh := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
+	if fresh.ID == q.ID || fresh.Station != "liked" || fresh.Name != "Liked" {
+		t.Fatalf("expected fresh Liked DJ queue, got %+v (old %s)", fresh, q.ID)
 	}
-	if restarted.ItemsVersion != origVersion {
-		t.Fatalf("12h restart bumped itemsVersion %d -> %d with unchanged entries", origVersion, restarted.ItemsVersion)
+	list, err := e.s.List(e.ctx, "u_1", "phone", false, false)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if len(*restarted.Entries) != len(origIDs) {
-		t.Fatalf("entry count changed: %d vs %d", len(*restarted.Entries), len(origIDs))
-	}
-	for i, en := range *restarted.Entries {
-		if en.EntryID != origIDs[i] {
-			t.Fatalf("entry %d ID regenerated: %q -> %q", i, origIDs[i], en.EntryID)
+	seenOld, seenFresh := false, false
+	for _, item := range list {
+		if item.ID == q.ID && item.Station == "liked" && item.Name == "Liked" {
+			seenOld = true
 		}
+		if item.ID == fresh.ID && item.Station == "liked" && item.Name == "Liked" {
+			seenFresh = true
+		}
+	}
+	if !seenOld || !seenFresh {
+		t.Fatalf("expected both DJ queues in List (old=%v fresh=%v)", seenOld, seenFresh)
+	}
+
+	// Switching back to the earlier DJ queue resumes it at 30 s with its original entry IDs.
+	resumed := e.cmd("phone", CommandInput{Action: "switch", QueueID: q.ID, TargetHere: true}).Live.Queue
+	if resumed.ID != q.ID || resumed.Playback.PositionMs != 30_000 || (*resumed.Entries)[0].EntryID != origIDs[0] {
+		t.Fatalf("switch back to earlier DJ queue: got %+v", resumed)
 	}
 }
 
@@ -1024,35 +1033,38 @@ func TestDelayedPlayUploadPreservesLiveAndPausedCursor(t *testing.T) {
 	}
 }
 
-func TestInterleavedAlbumDepartureAdvancesOutgoingBookmark(t *testing.T) {
+func TestContinueListeningRequiresContiguousFullAlbum(t *testing.T) {
 	e := newEnv(t)
 	e.withCatalog()
 	e.p.setOnline("phone")
 
-	// Queue: al_1 track 1 (so_1), al_2 track 1 (so_3), al_1 track 2 (so_2), al_1 track 3 (so_7).
-	q := e.cmd("phone", CommandInput{
+	// Single track or scattered album tracks in a mixed queue must NOT open Continue Listening.
+	mixed := e.cmd("phone", CommandInput{
 		Action: "load", SongIDs: &[]string{"so_1", "so_3", "so_2", "so_7"}, TargetHere: true,
 	}).Live.Queue
-	entries := *q.Entries
-	e.advance(30 * time.Second)
+	e.advance(35 * time.Second)
 	e.patch("phone", PlaybackPatch{
-		QueueID: q.ID, EntryID: &entries[0].EntryID, SongID: ptr("so_1"), Index: ptr(0), PositionMs: 30_000, PlayInstanceID: &q.Playback.PlayInstanceID,
+		QueueID: mixed.ID, EntryID: &(*mixed.Entries)[0].EntryID, SongID: ptr("so_1"), Index: ptr(0),
+		PositionMs: 35_000, PlayInstanceID: &mixed.Playback.PlayInstanceID,
 	})
-	e.advance(30 * time.Second)
-	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
-		PlayInstanceID: q.Playback.PlayInstanceID, SongID: "so_1", QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
-	}}); err != nil {
-		t.Fatal(err)
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("scattered/partial album in mixed queue should not open Continue Listening, got %v %+v", err, rp)
 	}
-	// Advance from so_1 (al_1) to so_3 (al_2): al_1's bookmark must advance to so_2 @ 0!
-	e.advance(30 * time.Second)
-	piB := "pi-b1"
+
+	// A contiguous full album inside a multi-album queue DOES open Continue Listening.
+	full := e.cmd("phone", CommandInput{
+		Action: "load", SongIDs: &[]string{"so_3", "so_1", "so_2", "so_7"}, TargetHere: true,
+	}).Live.Queue
+	entries := *full.Entries
+	pi := "pi-full-1"
+	e.advance(35 * time.Second)
 	e.patch("phone", PlaybackPatch{
-		QueueID: q.ID, EntryID: &entries[1].EntryID, SongID: ptr("so_3"), Index: ptr(1), PositionMs: 0, PlayInstanceID: &piB,
+		QueueID: full.ID, EntryID: &entries[1].EntryID, SongID: ptr("so_1"), Index: ptr(1),
+		PositionMs: 35_000, PlayInstanceID: &pi,
 	})
 	rp, err := e.s.GetResume(e.ctx, "u_1", "al_1")
-	if err != nil || rp.SongID != "so_2" || rp.PositionMs != 0 {
-		t.Fatalf("interleaved departure left outgoing album bookmark behind: %v %+v", err, rp)
+	if err != nil || rp.SongID != "so_1" || rp.PositionMs != 35_000 {
+		t.Fatalf("contiguous full album in queue should open Continue Listening, got %v %+v", err, rp)
 	}
 }
 

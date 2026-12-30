@@ -36,13 +36,10 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 	var trackChanged, seeked, finishedNow bool
 	var stationQueueID string
 	var finishedRow *row
+	var finishedAt int64
 	var resumeQueueID, resumeSong, resumePI string
 	var resumePos, resumeAt int64
 	var resumeCreate bool
-	var departedQueue, departedSong, departedPI, departedNewSong string
-	var departedIdx int
-	var departedFinished bool
-	var departedAt int64
 
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := load(ctx, tx, user, in.QueueID)
@@ -54,7 +51,6 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		}
 		read := r.version
 		oldIdx := r.idx
-		oldSong := r.currentSong()
 		oldEntry := r.currentEntryID()
 		oldPI := r.playInstanceID.String
 
@@ -114,7 +110,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			ev.live(user, false)
 			cp := *r
 			finishedRow = &cp
-			departedQueue, departedSong, departedPI, departedIdx, departedFinished, departedAt = r.id, oldSong, oldPI, oldIdx, true, now
+			finishedAt = now
 			ack = &PlaybackAck{
 				LiveRevision: rev,
 				ItemsVersion: r.itemsVersion,
@@ -137,9 +133,6 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			if trackChanged && r.stationID() != "" {
 				stationQueueID = r.id
 			}
-			if trackChanged && oldSong != "" && oldSong != r.currentSong() {
-				departedQueue, departedSong, departedPI, departedNewSong, departedIdx, departedAt = r.id, oldSong, oldPI, r.currentSong(), oldIdx, now
-			}
 			resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.playInstanceID.String, r.pos, now, !seeked && r.pos >= albumStartThresholdMs
 		} else {
 			if err := save(tx, r, read); err != nil {
@@ -161,14 +154,14 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		return nil, err
 	}
 	bg := context.WithoutCancel(ctx)
-	if departedQueue != "" {
-		s.reconcileDepartedAlbum(bg, user, device, departedQueue, departedSong, departedPI, departedNewSong, departedIdx, departedFinished, departedAt)
+	if finishedNow && finishedRow != nil {
+		s.finishAlbumResume(bg, user, finishedRow, finishedAt)
 	}
 	if resumeQueueID != "" {
 		s.saveLiveResume(bg, user, device, resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate)
 	}
 	if trackChanged && stationQueueID != "" {
-		s.refill(bg, user, device, stationQueueID)
+		s.refill(bg, user, device, stationQueueID, true)
 	}
 	if finishedNow && finishedRow != nil && finishedRow.stationID() == "" {
 		if live, _ := liveRow(bg, s.St.R, user); live != nil && live.id == finishedRow.id {

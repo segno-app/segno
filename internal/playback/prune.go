@@ -21,7 +21,7 @@ func (s *Service) Prune(ctx context.Context) error {
 	return s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		rows, err := tx.QueryContext(ctx, "SELECT "+rowCols+" FROM queues q WHERE EXISTS (SELECT 1 FROM json_each(q.items) j "+
 			"WHERE NOT EXISTS (SELECT 1 FROM songs s WHERE s.id = j.value)) OR "+
-			"(q.lease_id IS NULL AND q.id IS NOT (SELECT l.queue_id FROM live_state l WHERE l.user_id = q.user_id) AND "+
+			"(q.lease_device IS NULL AND q.id IS NOT (SELECT l.queue_id FROM live_state l WHERE l.user_id = q.user_id) AND "+
 			"max(q.updated_at, q.position_at) < CASE q.finished WHEN 1 THEN ? ELSE ? END)",
 			now-FinishedTTL.Milliseconds(), now-IdleTTL.Milliseconds())
 		if err != nil {
@@ -53,11 +53,21 @@ func (s *Service) Prune(ctx context.Context) error {
 				continue
 			}
 			known := map[string]bool{}
-			for _, id := range r.items {
-				if _, seen := known[id]; !seen {
-					var n int
-					tx.QueryRowContext(ctx, "SELECT count(*) FROM songs WHERE id = ?", id).Scan(&n)
-					known[id] = n > 0
+			if len(r.items) > 0 {
+				b, _ := json.Marshal(r.items)
+				srows, err := tx.QueryContext(ctx, "SELECT id FROM songs WHERE id IN (SELECT value FROM json_each(?))", string(b))
+				if err != nil {
+					return err
+				}
+				for srows.Next() {
+					var id string
+					if srows.Scan(&id) == nil {
+						known[id] = true
+					}
+				}
+				srows.Close()
+				if err := srows.Err(); err != nil {
+					return err
 				}
 			}
 			read, cur := r.version, r.currentSong()
