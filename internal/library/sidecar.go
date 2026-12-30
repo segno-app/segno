@@ -235,6 +235,24 @@ type SidecarReport struct {
 	Warnings []string // dropped values (wrong type), unknown fields
 }
 
+// readSidecarFile checks size, reads and parses the sidecar at abs. I/O errors are returned as ioErr;
+// size-limit and parse failures are returned as parseErr (so callers can distinguish unreadable files from invalid JSON).
+func readSidecarFile(abs string) (ov *Sidecar, warnings []string, parseErr, ioErr error) {
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("cannot stat: %w", err)
+	}
+	if fi.Size() > MaxSidecarBytes {
+		return nil, nil, fmt.Errorf("larger than %d bytes", MaxSidecarBytes), nil
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("cannot read: %w", err)
+	}
+	ov, warnings, err = ParseSidecar(data)
+	return ov, warnings, err, nil
+}
+
 // CheckSidecarFile parses the sidecar file of dir (FindSidecar) and reports whether it is invalid, which values were
 // dropped and which fields are unknown. It only reads.
 func CheckSidecarFile(dir string) (SidecarReport, error) {
@@ -243,21 +261,12 @@ func CheckSidecarFile(dir string) (SidecarReport, error) {
 		return SidecarReport{}, os.ErrNotExist
 	}
 	rep := SidecarReport{Path: path}
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return rep, err
+	_, warnings, parseErr, ioErr := readSidecarFile(path)
+	if ioErr != nil {
+		return rep, ioErr
 	}
-	if fi.Size() > MaxSidecarBytes {
-		rep.Error = fmt.Sprintf("larger than %d bytes", MaxSidecarBytes)
-		return rep, nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return rep, err
-	}
-	_, warnings, perr := ParseSidecar(data)
-	if perr != nil {
-		rep.Error = perr.Error()
+	if parseErr != nil {
+		rep.Error = parseErr.Error()
 		return rep, nil
 	}
 	rep.Warnings = warnings

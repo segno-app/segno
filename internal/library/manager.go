@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -239,10 +240,7 @@ func firstIssues(list []Issue) []Issue {
 	return list[:min(len(list), 100)]
 }
 
-func itoa64(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
-}
+func itoa64(n int64) string { return strconv.FormatInt(n, 10) }
 
 const scanCols = "id, library_id, trigger, full, state, started_at, finished_at, files_seen, added, updated, removed, revived, " +
 	"errors, warnings"

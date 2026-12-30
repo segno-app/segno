@@ -442,24 +442,13 @@ func readSidecar(rootPath string, d *Dir, rep *Report) *Sidecar {
 		return nil
 	}
 	rel := path.Join(d.Rel, name)
-	abs := filepath.Join(rootPath, filepath.FromSlash(rel))
-	fi, err := os.Lstat(abs)
-	if err != nil {
-		rep.err(rel, "cannot stat: "+err.Error())
+	ov, warnings, parseErr, ioErr := readSidecarFile(filepath.Join(rootPath, filepath.FromSlash(rel)))
+	if ioErr != nil {
+		rep.err(rel, ioErr.Error())
 		return nil
 	}
-	if fi.Size() > MaxSidecarBytes {
-		rep.err(rel, fmt.Sprintf("sidecar ignored: larger than %d bytes", MaxSidecarBytes))
-		return nil
-	}
-	data, err := os.ReadFile(abs)
-	if err != nil {
-		rep.err(rel, "cannot read: "+err.Error())
-		return nil
-	}
-	ov, warnings, err := ParseSidecar(data)
-	if err != nil {
-		rep.err(rel, "sidecar ignored: "+err.Error())
+	if parseErr != nil {
+		rep.err(rel, "sidecar ignored: "+parseErr.Error())
 		return nil
 	}
 	for _, w := range warnings {
@@ -597,8 +586,12 @@ func (s *Scanner) Prune(ctx context.Context) error {
 	})
 }
 
-func queryStrings(tx *store.Tx, q string, args ...any) ([]string, error) {
-	rows, err := tx.Query(q, args...)
+type stringQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func queryStringsCtx(ctx context.Context, db stringQuerier, q string, args ...any) ([]string, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -612,6 +605,10 @@ func queryStrings(tx *store.Tx, q string, args ...any) ([]string, error) {
 		out = append(out, v)
 	}
 	return out, rows.Err()
+}
+
+func queryStrings(tx *store.Tx, q string, args ...any) ([]string, error) {
+	return queryStringsCtx(context.Background(), tx, q, args...)
 }
 
 func sortedKeys(m map[string]bool) []string {

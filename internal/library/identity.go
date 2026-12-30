@@ -17,10 +17,10 @@ import (
 // scans are serialised, so the plan is still valid when apply runs.
 
 type oldSong struct {
-	id, albumID, lib, path, titleKey string
-	disc, track                      int
-	durationMs                       int64
-	removed                          bool
+	id, albumID, lib, path, pathNoExt, titleKey, mbTrackID, hash string
+	disc, track                                                  int
+	durationMs                                                   int64
+	removed                                                      bool
 }
 
 type plan struct {
@@ -35,7 +35,7 @@ type plan struct {
 const FilePresent = "(removed_at IS NULL OR hidden_at IS NOT NULL)"
 
 // oldSong.removed is a real tombstone (file gone); a hidden song counts as live.
-const songCols = "id, album_id, library_id, path, title_key, disc, coalesce(track, 0), duration_ms, removed_at IS NOT NULL AND hidden_at IS NULL"
+const songCols = "id, album_id, library_id, path, path_noext, title_key, mb_track_id, content_hash, disc, coalesce(track, 0), duration_ms, removed_at IS NOT NULL AND hidden_at IS NULL"
 
 func (s *Scanner) loadSongs(ctx context.Context, where string, args ...any) ([]oldSong, error) {
 	rows, err := s.St.R.QueryContext(ctx, "SELECT "+songCols+" FROM songs WHERE "+where+" ORDER BY id", args...)
@@ -46,8 +46,8 @@ func (s *Scanner) loadSongs(ctx context.Context, where string, args ...any) ([]o
 	var out []oldSong
 	for rows.Next() {
 		var o oldSong
-		if err := rows.Scan(&o.id, &o.albumID, &o.lib, &o.path, &o.titleKey, &o.disc, &o.track, &o.durationMs,
-			&o.removed); err != nil {
+		if err := rows.Scan(&o.id, &o.albumID, &o.lib, &o.path, &o.pathNoExt, &o.titleKey, &o.mbTrackID, &o.hash,
+			&o.disc, &o.track, &o.durationMs, &o.removed); err != nil {
 			return nil, err
 		}
 		out = append(out, o)
@@ -58,11 +58,17 @@ func (s *Scanner) loadSongs(ctx context.Context, where string, args ...any) ([]o
 func (s *Scanner) plan(ctx context.Context, root Root, u Unit, a *AlbumModel, songs []SongModel, unreadable map[string]bool,
 	rep *Report) (plan, error) {
 	p := plan{keep: map[string]bool{}}
-	unit, err := s.loadSongs(ctx, FilePresent+" AND library_id = ? AND "+sqlUnder("path"), root.ID, u.Dir, u.Dir, u.Dir)
+	// Load every song under this unit (live, hidden and tombstones) in one query; live/hidden songs form unit.
+	unitAll, err := s.loadSongs(ctx, "library_id = ? AND "+sqlUnder("path"), root.ID, u.Dir, u.Dir, u.Dir)
 	if err != nil {
 		return p, err
 	}
-	for _, o := range unit {
+	var unit []oldSong
+	for _, o := range unitAll {
+		if o.removed {
+			continue
+		}
+		unit = append(unit, o)
 		p.unitSongs = append(p.unitSongs, o.id)
 		if unreadable[o.path] {
 			p.keep[o.id] = true
@@ -74,6 +80,14 @@ func (s *Scanner) plan(ctx context.Context, root Root, u Unit, a *AlbumModel, so
 	if p.albumID, err = s.matchAlbum(ctx, root, u, a, rep); err != nil {
 		return p, err
 	}
+	var albumSongs []oldSong
+	if p.albumID != "" {
+		if albumSongs, err = s.loadSongs(ctx, "album_id = ?", p.albumID); err != nil {
+			return p, err
+		}
+	}
+	// Every eligible candidate lies in unitAll or albumSongs (files never move between folders in the managed library).
+	candidates := append(append([]oldSong(nil), unitAll...), albumSongs...)
 
 	// A candidate song belongs to this album or lies in this unit, and is a tombstone or a song of this unit (being
 	// re-read). Files never move between folders in the managed library (no moved-folder
@@ -98,22 +112,18 @@ func (s *Scanner) plan(ctx context.Context, root Root, u Unit, a *AlbumModel, so
 			claimed[free[0]] = true
 		}
 	}
-	any := func(oldSong) bool { return true }
 	near := func(i int) func(oldSong) bool {
 		return func(o oldSong) bool {
 			d := o.durationMs - songs[i].File.DurationMs
 			return o.titleKey == songs[i].TitleKey || (d >= -3000 && d <= 3000)
 		}
 	}
-	rule := func(fn func(i int) error) error {
+	matchAll := func(cands []oldSong, ok func(int, oldSong) bool) {
 		for i := range songs {
 			if p.songIDs[i] == "" {
-				if err := fn(i); err != nil {
-					return err
-				}
+				take(i, cands, func(o oldSong) bool { return ok(i, o) })
 			}
 		}
-		return nil
 	}
 	// 0. A file keeps the live song stored at its own path (same title key or duration), so a new copy of the same
 	// recording cannot take its MusicBrainz track id away (implementation detail of rules 1 and 2).
@@ -127,43 +137,21 @@ func (s *Scanner) plan(ctx context.Context, root Root, u Unit, a *AlbumModel, so
 		}
 	}
 	// 1. MusicBrainz track id (within the album or unit, eligible).
-	if err := rule(func(i int) error {
-		if songs[i].MBTrackID == "" {
-			return nil
-		}
-		c, err := s.loadSongs(ctx, "mb_track_id = ?", songs[i].MBTrackID)
-		take(i, c, any)
-		return err
-	}); err != nil {
-		return p, err
-	}
+	matchAll(candidates, func(i int, o oldSong) bool {
+		return songs[i].MBTrackID != "" && o.mbTrackID == songs[i].MBTrackID
+	})
 	// 2. Same path ignoring the extension, and the same title key or a duration within ±3 s.
-	if err := rule(func(i int) error {
-		c, err := s.loadSongs(ctx, "library_id = ? AND path_noext = ?", root.ID, songs[i].PathNoExt)
-		take(i, c, near(i))
-		return err
-	}); err != nil {
-		return p, err
-	}
+	matchAll(candidates, func(i int, o oldSong) bool {
+		return o.lib == root.ID && o.pathNoExt == songs[i].PathNoExt && near(i)(o)
+	})
 	// 3. Same content hash (a file renamed within its album).
-	if err := rule(func(i int) error {
-		c, err := s.loadSongs(ctx, "content_hash = ?", songs[i].File.Hash)
-		take(i, c, any)
-		return err
-	}); err != nil {
-		return p, err
-	}
+	matchAll(candidates, func(i int, o oldSong) bool {
+		return o.hash == songs[i].File.Hash
+	})
 	if p.albumID != "" {
-		albumSongs, err := s.loadSongs(ctx, "album_id = ?", p.albumID)
-		if err != nil {
-			return p, err
-		}
 		// 4. Same album + disc + track, and the same title key or a duration within ±3 s.
-		rule(func(i int) error {
-			take(i, albumSongs, func(o oldSong) bool {
-				return songs[i].Track > 0 && o.disc == songs[i].Disc && o.track == songs[i].Track && near(i)(o)
-			})
-			return nil
+		matchAll(albumSongs, func(i int, o oldSong) bool {
+			return songs[i].Track > 0 && o.disc == songs[i].Disc && o.track == songs[i].Track && near(i)(o)
 		})
 		// 5. The single leftover per disc + track.
 		type dt struct{ d, t int }

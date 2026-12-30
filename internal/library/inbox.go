@@ -570,16 +570,12 @@ func (in *Inbox) sidecarID(u Unit) (string, error) {
 			continue
 		}
 		rel := path.Join(d.Rel, SidecarFile)
-		if d.Sidecars[0].Size > MaxSidecarBytes {
-			return "", fmt.Errorf("%s: larger than %d bytes", rel, MaxSidecarBytes)
+		o, _, parseErr, ioErr := readSidecarFile(filepath.Join(in.Dir, filepath.FromSlash(rel)))
+		if ioErr != nil {
+			return "", fmt.Errorf("%s: %v", rel, ioErr)
 		}
-		data, err := os.ReadFile(filepath.Join(in.Dir, filepath.FromSlash(rel)))
-		if err != nil {
-			return "", fmt.Errorf("%s: %v", rel, err)
-		}
-		o, _, err := ParseSidecar(data)
-		if err != nil {
-			return "", fmt.Errorf("%s: %v", rel, err)
+		if parseErr != nil {
+			return "", fmt.Errorf("%s: %v", rel, parseErr)
 		}
 		if id == "" {
 			id = o.AlbumID
@@ -657,12 +653,8 @@ func sidecarEdition(dir string) (edition, media string) {
 	if p == "" {
 		return "", ""
 	}
-	data, err := os.ReadFile(p)
-	if err != nil {
-		return "", ""
-	}
-	o, _, err := ParseSidecar(data)
-	if err != nil || o == nil || o.Info == nil {
+	o, _, parseErr, ioErr := readSidecarFile(p)
+	if ioErr != nil || parseErr != nil || o == nil || o.Info == nil {
 		return "", ""
 	}
 	var parts []string
@@ -747,11 +739,7 @@ func (in *Inbox) Trash(ctx context.Context) ([]TrashEntry, error) {
 		t.Discs = len(audioDirs)
 		out = append(out, t)
 	}
-	for i := 1; i < len(out); i++ {
-		for j := i; j > 0 && out[j].At.After(out[j-1].At); j-- {
-			out[j], out[j-1] = out[j-1], out[j]
-		}
-	}
+	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out, nil
 }
 

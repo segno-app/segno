@@ -71,7 +71,7 @@ const (
 // checkManaged lists what is gone from the managed root without an expected change: stored album folders that were
 // not found, and stored song files missing from folders that were. Folders that could not be read are not judged.
 func (s *Scanner) checkManaged(ctx context.Context, root Root, listed []walkedScope) ([]Issue, error) {
-	expected, err := queryStringsR(ctx, s.St.R, "SELECT dir FROM expected_changes WHERE library_id = ?", root.ID)
+	expected, err := queryStringsCtx(ctx, s.St.R, "SELECT dir FROM expected_changes WHERE library_id = ?", root.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +108,7 @@ func (s *Scanner) checkManaged(ctx context.Context, root Root, listed []walkedSc
 			q += " AND " + sqlUnder("path")
 			args = append(args, w.scope, w.scope, w.scope)
 		}
-		paths, err := queryStringsR(ctx, s.St.R, q, args...)
+		paths, err := queryStringsCtx(ctx, s.St.R, q, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -147,21 +147,4 @@ func (s *Scanner) checkManaged(ctx context.Context, root Root, listed []walkedSc
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
-}
-
-func queryStringsR(ctx context.Context, db *sql.DB, q string, args ...any) ([]string, error) {
-	rows, err := db.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
 }
