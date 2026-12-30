@@ -195,7 +195,10 @@ func runServer(log *slog.Logger) error {
 		cat.OnPlaylistChange = art.Poke
 		go art.Run(ctx)
 	} else {
-		log.Warn("playlist pictures", "problem", "no ImageMagick (magick or convert): playlists show their mosaic")
+		if err := media.ClearGeneratedPlaylistArt(ctx, st); err != nil {
+			log.Warn("playlist pictures", "clear_err", err)
+		}
+		log.Warn("playlist pictures", "problem", "no ImageMagick 7 (magick): playlists show their mosaic")
 	}
 
 	// Segno manages its one library (ADR-13, REQ-FS-01; the inbox is required). The library root must exist: created

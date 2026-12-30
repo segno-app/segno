@@ -150,3 +150,40 @@ func TestPlaylistArtRender(t *testing.T) {
 		t.Fatalf("%d generated pictures", n)
 	}
 }
+
+func TestClearGeneratedPlaylistArt(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := st.W.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must("INSERT INTO uploaded_covers(id, mime, width, height, data, created_at, generated) VALUES('pg_1', 'image/png', 600, 600, x'89504E47', 0, 1)")
+	must("INSERT INTO uploaded_covers(id, mime, width, height, data, created_at, generated) VALUES('up_1', 'image/png', 600, 600, x'89504E47', 0, 0)")
+	must("INSERT INTO playlists(id, owner_id, name, sort_key, version, created_at, updated_at, changed_seq, gen_cover_id, gen_key) VALUES('pl_gen', 'u_1', 'Gen', x'00', 1, 0, 0, 1, 'pg_1', 'k1')")
+	must("INSERT INTO playlists(id, owner_id, name, sort_key, version, created_at, updated_at, changed_seq, cover_id, gen_cover_id, gen_key) VALUES('pl_up', 'u_1', 'Up', x'00', 1, 0, 0, 1, 'up_1', 'pg_1', 'k1')")
+
+	if err := ClearGeneratedPlaylistArt(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	cat := &catalog.Catalog{St: st}
+	pGen, _, err := cat.Playlist(ctx, "u_1", "pl_gen", false)
+	if err != nil || pGen.Cover != nil {
+		t.Fatalf("pl_gen should fall back to null cover, got %+v err %v", pGen, err)
+	}
+	pUp, _, err := cat.Playlist(ctx, "u_1", "pl_up", false)
+	if err != nil || pUp.Cover == nil || pUp.Cover.ID != "up_1" {
+		t.Fatalf("pl_up must preserve explicit upload up_1, got %+v err %v", pUp, err)
+	}
+	var genCount int
+	st.R.QueryRow("SELECT count(*) FROM uploaded_covers WHERE generated = 1").Scan(&genCount)
+	if genCount != 0 {
+		t.Fatalf("expected generated uploaded_covers deleted, got %d", genCount)
+	}
+}

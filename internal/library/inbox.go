@@ -739,7 +739,7 @@ func (in *Inbox) Trash(ctx context.Context) ([]TrashEntry, error) {
 		t.Discs = len(audioDirs)
 		out = append(out, t)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out, nil
 }
 

@@ -282,6 +282,38 @@ func (a *PlaylistArt) Refresh(ctx context.Context, id string) error {
 	return a.set(ctx, id, cover, key)
 }
 
+// ClearGeneratedPlaylistArt clears previously generated playlist pictures (keeping explicit cover_id uploads) when
+// ImageMagick 7 is unavailable so playlists fall back to their live mosaic rather than serving stale generated covers.
+func ClearGeneratedPlaylistArt(ctx context.Context, st *store.Store) error {
+	return st.WriteSeq(ctx, func(tx *store.Tx) error {
+		rows, err := tx.Query("SELECT id FROM playlists WHERE removed_at IS NULL AND (gen_cover_id IS NOT NULL OR gen_key IS NOT NULL)")
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if _, err := tx.Exec("UPDATE playlists SET gen_cover_id = NULL, gen_key = NULL, changed_seq = ? WHERE id = ?", tx.NextSeq(), id); err != nil {
+				return err
+			}
+			tx.MarkContent()
+		}
+		_, err = tx.Exec("DELETE FROM uploaded_covers WHERE generated = 1")
+		return err
+	})
+}
+
 // set points the playlist at its picture (no version step: the change reaches the apps through the feed) and drops
 // generated pictures nothing uses any more.
 func (a *PlaylistArt) set(ctx context.Context, id, cover, key string) error {

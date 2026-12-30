@@ -828,14 +828,16 @@ short while after such an upgrade some objects still carry the older `version` w
   one accent from the server keeps all clients consistent and lets them theme before the image has loaded.
 - **Input pipeline**:
   1. Source = the cover's **original** bytes (§6.5), not a rendition.
-  2. Full-size decode, with ICC profiles honoured and EXIF orientation ignored, capped at 2048 px on the longest side (box
-     filter).
+  2. Decode with ICC profiles honoured and EXIF orientation ignored, fitted into 192 px on the longest side (Lanczos
+     filter — shared with §6.9 window colours so each cover is decoded once).
   3. Convert to sRGB, **premultiplied** RGBA8.
-  4. Box downsample → 32 × 32 premultiplied RGBA8, 4096 bytes in row order from the top left.
+  4. Integer box downsample → 32 × 32 premultiplied RGBA8, 4096 bytes in row order from the top left.
   5. Un-premultiply → 1024 pixels (channel/255/alpha, clamped to 1, alpha kept).
   6. Select → `kind` ∈ `chromatic` | `tintedNeutral` | `neutral` | `brand`, and an sRGB colour.
 - **Output**: `rgb` = the selector's doubles (unrounded); `color` = the same rounded to 8-bit hex. The fill, text and
-  backdrop colours come from Segno (palette above); `brand` objects carry the brand colour's palette.
+  backdrop colours come from Segno (palette above); `brand` objects carry the brand colour's palette. Changing the
+  decode arguments changes `accent_for` (recomputing stored accents in the background) without bumping the wire schema
+  `version` (2), because the JSON shape and selector are unchanged.
 - `coverId` ties the accent to its image; a new algorithm version is a new `version` and a client with its own
   implementation recomputes only for a version it does not know.
 - `GET /api/v1/covers/{coverId}/accent` → the same object, `ETag`, for covers outside a payload.
@@ -2035,6 +2037,6 @@ visible pixel, hue wrap and cases next to a threshold.
 **Checks**:
 
 - **A** (selection): `cg32` (4096 bytes) → steps 5 and 6 of §6.7 give `accent.kind` exactly and each channel within `1e-9`.
-- **B** (downsample): `reduced`, decoded in sRGB to premultiplied RGBA8 at native size → step 4 gives `cg32`, with at most 4
-  bytes off by 1. For `22-p3`, a cover in another colour space, `covers/22-p3.reduced-srgb.png` is its `reduced`
-  already in sRGB.
+- **End-to-end**: original fixture covers through steps 1–6 of §6.7 (shared 192 px decode + integer box downsample) match
+  the reference `accent.kind` and each channel within `0.05` for at least 90 % of the covers. (The earlier byte-exact
+  CoreGraphics downsample check B was retired when §6.7 moved to the shared 192 px decode.)

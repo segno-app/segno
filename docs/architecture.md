@@ -281,8 +281,8 @@ media work.
   STREAMINFO; for MP4/M4A sources without one the transcoder reads the length from `iTunSMPB`, else the sound track's
   single edit (ffmpeg 7.1 trims AAC priming but not end padding).
 - **ImageMagick**: convert with `-profile` to an embedded sRGB profile (`-colorspace` alone ignores embedded ICC) and
-  prefix the sniffed coder (`jpeg:path`). Accent decodes are capped at 2048 px with a box filter so a 100 MP cover does
-  not need 400 MB per worker.
+  prefix the sniffed coder (`jpeg:path`). Cover colour decodes (shared by accents and window colours) fit into 192 px
+  with Lanczos so each cover is decoded once without piping megabytes of raw pixels.
 - **Covers**: the artwork providers' images and uploads (ADR-08; a song's cover is always its album's) are stored as
   `artwork/albums/<coverId>.<ext>` (ADR-03); renditions are made by ImageMagick on the first request of each size (WebP,
   192/472/960/1440; BP-COV-04, BP-COV-07), kept on disk and served with immutable caching. An unreferenced cover
@@ -294,15 +294,15 @@ media work.
   songs. Undecodable songs keep `wf_for` and answer `waveform_unavailable` until the file changes or a full scan resets
   failures (accents and window colours too). Batch `missing` covers unknown, removed and undecodable songs.
 - **Accents** (REQ-ACC-01): `internal/media/accent.go` is the reference for all apps. ImageMagick decodes the stored
-  original to sRGB RGBA8 (`-profile sRGB`, ICC profiles honoured, no `-auto-orient` because CG ignores EXIF orientation
-  there) to PAM; Go premultiplies with `(c·a + 127) / 255`, runs the box downsampler to 32×32, then the sampler and
-  selector. No Go image decoders, no DCT-scaled decode. Golden vectors (Appendix A): check A within 1e-9 with the same
-  kind and hex (not bit-exact: Go's libm and FMA differ from Apple's in the last bits), check B with at most 4 bytes off
-  by 1, and the fixture covers within 0.05 per channel, same kind, for ≥ 90 % of them. Accents are stored per cover
-  (`covers.accent`, `uploaded_covers.accent`) and computed by one background worker for every cover, newest album first;
-  `GET /covers/{id}/accent` computes a missing one at once.
+  original once to 192 px sRGB RGBA8 (`-profile sRGB`, ICC profiles honoured, Lanczos, no `-auto-orient`) to PAM; Go
+  premultiplies with `(c·a + 127) / 255`, runs an integer box downsample to 32×32, then the sampler and selector. Golden
+  vectors (Appendix A): check A within 1e-9 with the same kind and hex, and the fixture covers end-to-end within 0.05
+  per channel, same kind, for ≥ 90 % of them. Accents are stored per cover (`covers.accent`, `uploaded_covers.accent`)
+  and computed by one background worker for every cover, newest album first; `GET /covers/{id}/accent` computes a
+  missing one at once.
 - **Window colours** (BP-ACC-04): `internal/media/windowcolors.go`, stored beside the accent (`window_colors`) and computed by
-  the same worker. They have a decode of their own (192 px, Lanczos), so neither set depends on the other's arguments.
+  the same worker from the same single 192 px Lanczos decode (separate `accent_for` and `window_colors_for` columns
+  still track each algorithm independently).
 
 ## ADR-08 Artwork providers
 
