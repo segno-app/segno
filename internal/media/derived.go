@@ -171,12 +171,12 @@ func (d *Derived) WaveformOnce(ctx context.Context) (bool, error) {
 
 // AccentFor is accent_for for this algorithm, renderer and decode arguments (a changed decode recomputes).
 func (d *Derived) AccentFor() string {
-	return strconv.Itoa(AccentVersion) + "/" + d.Covers.Version + "/" + decodeArgsVersion
+	return strconv.Itoa(AccentVersion) + "/" + d.Covers.Version + "/" + colorDecodeArgsVersion
 }
 
 // WindowColorsFor is window_colors_for for this algorithm, renderer and decode arguments.
 func (d *Derived) WindowColorsFor() string {
-	return strconv.Itoa(WindowColorsVersion) + "/" + d.Covers.Version + "/" + windowDecodeArgsVersion
+	return strconv.Itoa(WindowColorsVersion) + "/" + d.Covers.Version + "/" + colorDecodeArgsVersion
 }
 
 // requestWaiting reports whether a client asked for a waveform that is not computed yet.
@@ -255,13 +255,14 @@ func (d *Derived) CoverColorsOf(ctx context.Context, id string) (CoverColors, er
 	return c, err
 }
 
-// computeColors is CoverColorsOf for the row in table (covers or uploaded_covers). An image that cannot be decoded is
-// stored as failed and logged, not returned as an error. The error is a database or context error.
+// computeColors is CoverColorsOf for the row in table (covers or uploaded_covers). Both accent and window_colors
+// share one ImageMagick decode. An image that cannot be decoded is stored as failed and logged, not returned as an
+// error. The error is a database or context error.
 func (d *Derived) computeColors(ctx context.Context, table, id string) (CoverColors, error) {
 	// A colour object is stored in the column col, what it was computed for in col_for.
 	type color struct {
 		col, version string
-		compute      func(ctx context.Context, id, mime string, data []byte) (string, error)
+		compute      func(rgba []byte, w, h int) (string, error)
 		result       *string
 	}
 	var out CoverColors
@@ -277,31 +278,44 @@ func (d *Derived) computeColors(ctx context.Context, table, id string) (CoverCol
 	}
 	var todo []color
 	if v := d.AccentFor(); accentFor != v {
-		todo = append(todo, color{"accent", v, d.accentJSON, &out.Accent})
+		todo = append(todo, color{"accent", v, func(rgba []byte, w, h int) (string, error) {
+			a, err := accentFromRGBA(rgba, w, h)
+			if err != nil {
+				return "", err
+			}
+			return AccentJSON(id, a), nil
+		}, &out.Accent})
 	}
 	if v := d.WindowColorsFor(); windowFor != v {
-		todo = append(todo, color{"window_colors", v, d.Covers.ComputeWindowColors, &out.Window})
+		todo = append(todo, color{"window_colors", v, func(rgba []byte, w, h int) (string, error) {
+			return windowColorsFromRGBA(id, rgba, w, h)
+		}, &out.Window})
 	}
 	if len(todo) == 0 {
 		return out, nil
 	}
 
 	var data []byte
-	var readErr error
+	var decodeErr error
 	if table == "uploaded_covers" { // a database error is returned, never stored as an undecodable image
 		if err := d.St.R.QueryRowContext(ctx, "SELECT data FROM uploaded_covers WHERE id = ?", id).Scan(&data); err != nil {
 			return out, err
 		}
 	} else {
-		data, readErr = os.ReadFile(library.CoverPath(d.Covers.DataDir, id, ext))
+		data, decodeErr = os.ReadFile(library.CoverPath(d.Covers.DataDir, id, ext))
+	}
+	var rgba []byte
+	var w, h int
+	if decodeErr == nil {
+		rgba, w, h, decodeErr = d.Covers.DecodeRGBA(ctx, mime, data)
+	}
+	if ctx.Err() != nil {
+		return out, ctx.Err()
 	}
 	for _, c := range todo {
-		js, err := "", readErr
+		js, err := "", decodeErr
 		if err == nil {
-			js, err = c.compute(ctx, id, mime, data)
-		}
-		if ctx.Err() != nil {
-			return out, ctx.Err()
+			js, err = c.compute(rgba, w, h)
 		}
 		if err != nil {
 			js = ""
@@ -329,54 +343,17 @@ func (d *Derived) computeColors(ctx context.Context, table, id string) (CoverCol
 		if !changed {
 			return nil // a renderer upgrade that gives the same colours: nothing for the feed
 		}
-		return bumpColorShowers(tx, id)
+		return bumpRows(tx, colorShowers, id)
 	})
 	return out, err
-}
-
-func (d *Derived) accentJSON(ctx context.Context, id, mime string, data []byte) (string, error) {
-	a, err := d.Covers.ComputeAccent(ctx, mime, data)
-	if err != nil {
-		return "", err
-	}
-	return AccentJSON(id, a), nil
 }
 
 // colorShowers are the queries (?1 = a cover id) of the objects whose colours are that cover's:
 // albums and artists by their served cover; playlists by their upload, else Segno's picture or their one album's
 // cover (gen_cover_id, BP-CONN-08).
-var colorShowers = []struct{ table, query string }{
+var colorShowers = []bumpQuery{
 	{"albums", "SELECT a.id FROM albums a WHERE " + library.AlbumCover + " = ?1 AND a.removed_at IS NULL"},
 	{"artists", "SELECT ar.id FROM artists ar WHERE " + library.ArtistCover + " = ?1 AND ar.removed_at IS NULL"},
 	{"playlists", "SELECT p.id FROM playlists p WHERE coalesce(p.cover_id, p.gen_cover_id) = ?1 " +
 		"AND p.removed_at IS NULL"},
-}
-
-// bumpColorShowers puts the objects that show this cover's colours into the change feed (no generation change).
-func bumpColorShowers(tx *store.Tx, cover string) error {
-	for _, sh := range colorShowers {
-		rows, err := tx.Query(sh.query, cover)
-		if err != nil {
-			return err
-		}
-		var ids []string
-		for rows.Next() {
-			var x string
-			if err := rows.Scan(&x); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, x)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, x := range ids {
-			if _, err := tx.Exec("UPDATE "+sh.table+" SET changed_seq = ? WHERE id = ?", tx.NextSeq(), x); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }

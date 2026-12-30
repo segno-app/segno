@@ -124,13 +124,7 @@ func rgbHex(c [3]float64) string {
 }
 
 func rgbToOKLCH(rgb [3]float64) (l, c, h float64) {
-	r, g, b := linearized(rgb[0]), linearized(rgb[1]), linearized(rgb[2])
-	lc := math.Cbrt(0.4122214708*r + 0.5363325363*g + 0.0514459929*b)
-	mc := math.Cbrt(0.2119034982*r + 0.6806995451*g + 0.1073969566*b)
-	sc := math.Cbrt(0.0883024619*r + 0.2817188376*g + 0.6299787005*b)
-	l = 0.2104542553*lc + 0.7936177850*mc - 0.0040720468*sc
-	a := 1.9779984951*lc - 2.4285922050*mc + 0.4505937099*sc
-	bb := 0.0259040371*lc + 0.7827717662*mc - 0.8086757660*sc
+	l, a, bb := rgbToOKLab(rgb[0], rgb[1], rgb[2])
 	h = math.Mod(math.Atan2(bb, a)*180/math.Pi+360, 360)
 	return l, math.Hypot(a, bb), h
 }
@@ -138,16 +132,8 @@ func rgbToOKLCH(rgb [3]float64) (l, c, h float64) {
 // oklchToRGB returns the gamma-encoded sRGB colour (negative linear values as 0) and whether the linear colour is
 // inside sRGB (with the reference's 1e-4 tolerance).
 func oklchToRGB(l, c, h float64) ([3]float64, bool) {
-	a, b := c*math.Cos(h*math.Pi/180), c*math.Sin(h*math.Pi/180)
-	lc := l + 0.3963377774*a + 0.2158037573*b
-	mc := l - 0.1055613458*a - 0.0638541728*b
-	sc := l - 0.0894841775*a - 1.2914855480*b
-	lc, mc, sc = lc*lc*lc, mc*mc*mc, sc*sc*sc
-	lin := [3]float64{
-		4.0767416621*lc - 3.3077115913*mc + 0.2309699292*sc,
-		-1.2684380046*lc + 2.6097574011*mc - 0.3413193965*sc,
-		-0.0041960863*lc - 0.7034186147*mc + 1.7076147010*sc,
-	}
+	lr, lg, lb := oklabToLinearRGB(l, c*math.Cos(h*math.Pi/180), c*math.Sin(h*math.Pi/180))
+	lin := [3]float64{lr, lg, lb}
 	var out [3]float64
 	ok := true
 	for i, v := range lin {

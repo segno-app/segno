@@ -16,9 +16,8 @@ import (
 )
 
 // Accent colours (contract §6.7, REQ-ACC-01): segno-artwork-accent. This code is the reference for every
-// client; the golden vectors (Appendix A) pin it. The 32×32 downsample reproduces CGContext.draw with medium
-// interpolation. Input: ImageMagick decodes the original to sRGB (ICC honoured; EXIF orientation ignored, like
-// CGImageSourceCreateImageAtIndex), Go premultiplies.
+// client; the golden selection vectors (Appendix A) pin Select. Input: ImageMagick decodes the original once to
+// 192×192 sRGB (shared with WindowColors, ICC honoured) and Go box-downsamples to 32×32.
 
 // AccentVersion is the algorithm version of segno-artwork-accent: 2 adds the palette (BP-ACC-02, palette.go); the
 // colour and kind are v1's. Any change to what the selector or the palette gives raises it: the worker finds the accents to
@@ -43,78 +42,28 @@ func (a Accent) Hex() string {
 // brandFallback is ArtworkColor.fallback (the client uses its own brand colour for kind brand).
 var brandFallback = Accent{"brand", 43.0 / 255, 122.0 / 255, 130.0 / 255}
 
-// Downsample32 is CgBoxDownsampler.downsample: premultiplied sRGB RGBA8 in memory-row order → 32×32 premultiplied
-// RGBA8 (4096 bytes).
-func Downsample32(rgba []byte, width, height int) ([]byte, error) {
-	if width <= 0 || height <= 0 || width*height*4 != len(rgba) {
-		return nil, errors.New("expected contiguous RGBA pixels with positive dimensions")
-	}
-	// CG shrinks before enlarging; with two enlarging axes V precedes H.
-	if width < 32 {
-		return cgPass(cgPass(rgba, width, height, false), width, 32, true), nil
-	}
-	return cgPass(cgPass(rgba, width, height, true), 32, height, false), nil
-}
-
-// cgDivisors is CG's dyadic interpolation divisor per phase step (0 and 8: no blend).
-var cgDivisors = [9]int{0, 16, 8, 4, 2, 4, 8, 16, 0}
-
-func cgPass(src []byte, width, height int, horizontal bool) []byte {
-	major, minor := height, width
-	if horizontal {
-		major, minor = width, height
-	}
-	out := make([]byte, minor*32*4)
-	// CG enlargement phases match a Float forward scale inverted in Double.
-	scale := float64(major) / 32
-	if major < 32 {
-		scale = 1.0 / float64(float32(32.0/float64(major)))
-	}
-	for row := 0; row < minor; row++ {
-		at := func(p, c int) int {
-			p = min(max(p, 0), major-1)
-			pixel := p*width + row
-			if horizontal {
-				pixel = row*width + p
+// downsample32 box-downsamples premultiplied RGBA8 (width × height) to 32×32 premultiplied RGBA8 (4096 bytes).
+func downsample32(rgba []byte, width, height int) []byte {
+	out := make([]byte, 32*32*4)
+	for ty := range 32 {
+		y0 := ty * height / 32
+		y1 := max((ty+1)*height/32, y0+1)
+		for tx := range 32 {
+			x0 := tx * width / 32
+			x1 := max((tx+1)*width/32, x0+1)
+			var sum [4]int
+			for y := y0; y < y1; y++ {
+				for x := x0; x < x1; x++ {
+					o := (y*width + x) * 4
+					for c := range 4 {
+						sum[c] += int(rgba[o+c])
+					}
+				}
 			}
-			return int(src[pixel*4+c])
-		}
-		for x := 0; x < 32; x++ {
-			left := float64(x) * scale
-			right := float64(x+1) * scale
-			center := (float64(x)+0.5)*scale - 0.5
-			base := int(math.Floor(center))
-			fraction := center - float64(base)
-			step := int(math.Floor(fraction*8 + 0.5))
-			for c := 0; c < 4; c++ {
-				var value int
-				if major < 32 {
-					// CG's dyadic interpolation: truncate each divided channel separately, then add/subtract.
-					divisor := cgDivisors[step]
-					a, b := at(base, c), at(base+1, c)
-					switch {
-					case fraction < 0.5 && divisor == 0:
-						value = a
-					case fraction < 0.5:
-						value = a - a/divisor + b/divisor
-					case divisor == 0:
-						value = b
-					default:
-						value = b - b/divisor + a/divisor
-					}
-				} else {
-					sum := 0.0
-					for p := int(math.Floor(left)); p < min(major, int(math.Ceil(right))); p++ {
-						weight := min(right, float64(p)+1) - max(left, float64(p))
-						sum += float64(at(p, c)) * weight
-					}
-					value = min(max(int(math.Floor(sum/scale+0.5)), 0), 255)
-				}
-				pixel := x*minor + row
-				if horizontal {
-					pixel = row*32 + x
-				}
-				out[pixel*4+c] = byte(value)
+			n := (y1 - y0) * (x1 - x0)
+			o := (ty*32 + tx) * 4
+			for c := range 4 {
+				out[o+c] = byte((sum[c] + n/2) / n)
 			}
 		}
 	}
@@ -141,18 +90,31 @@ func Sample(bytes []byte) ([]Pixel, error) {
 
 type perceptual struct{ lightness, a, b, chroma, hue, alpha, visibility float64 }
 
+func rgbToOKLab(r, g, b float64) (l, a, bb float64) {
+	red, green, blue := linearized(r), linearized(g), linearized(b)
+	lr := math.Cbrt(0.4122214708*red + 0.5363325363*green + 0.0514459929*blue)
+	mr := math.Cbrt(0.2119034982*red + 0.6806995451*green + 0.1073969566*blue)
+	sr := math.Cbrt(0.0883024619*red + 0.2817188376*green + 0.6299787005*blue)
+	return 0.2104542553*lr + 0.7936177850*mr - 0.0040720468*sr,
+		1.9779984951*lr - 2.4285922050*mr + 0.4505937099*sr,
+		0.0259040371*lr + 0.7827717662*mr - 0.8086757660*sr
+}
+
+func oklabToLinearRGB(lightness, a, b float64) (r, g, bb float64) {
+	lr := lightness + 0.3963377774*a + 0.2158037573*b
+	mr := lightness - 0.1055613458*a - 0.0638541728*b
+	sr := lightness - 0.0894841775*a - 1.2914855480*b
+	l, m, s := lr*lr*lr, mr*mr*mr, sr*sr*sr
+	return 4.0767416621*l - 3.3077115913*m + 0.2309699292*s,
+		-1.2684380046*l + 2.6097574011*m - 0.3413193965*s,
+		-0.0041960863*l - 0.7034186147*m + 1.7076147010*s
+}
+
 func toPerceptual(p Pixel) (perceptual, bool) {
 	if !(p.A > 0.01) {
 		return perceptual{}, false
 	}
-	red, green, blue := linearized(p.R), linearized(p.G), linearized(p.B)
-	l := 0.4122214708*red + 0.5363325363*green + 0.0514459929*blue
-	m := 0.2119034982*red + 0.6806995451*green + 0.1073969566*blue
-	s := 0.0883024619*red + 0.2817188376*green + 0.6299787005*blue
-	lr, mr, sr := math.Cbrt(l), math.Cbrt(m), math.Cbrt(s)
-	lightness := 0.2104542553*lr + 0.7936177850*mr - 0.0040720468*sr
-	a := 1.9779984951*lr - 2.4285922050*mr + 0.4505937099*sr
-	b := 0.0259040371*lr + 0.7827717662*mr - 0.8086757660*sr
+	lightness, a, b := rgbToOKLab(p.R, p.G, p.B)
 	chroma := math.Hypot(a, b)
 	hue := math.Atan2(b, a) * 180 / math.Pi
 	if hue < 0 {
@@ -317,15 +279,8 @@ func Select(source []Pixel) Accent {
 func convertedColor(lightness, chroma, hue float64) (Accent, bool) {
 	rad := hue * math.Pi / 180
 	components := func(scale float64) (float64, float64, float64) {
-		a := math.Cos(rad) * chroma * scale
-		b := math.Sin(rad) * chroma * scale
-		lr := lightness + 0.3963377774*a + 0.2158037573*b
-		mr := lightness - 0.1055613458*a - 0.0638541728*b
-		sr := lightness - 0.0894841775*a - 1.2914855480*b
-		l, m, s := lr*lr*lr, mr*mr*mr, sr*sr*sr
-		return encoded(4.0767416621*l - 3.3077115913*m + 0.2309699292*s),
-			encoded(-1.2684380046*l + 2.6097574011*m - 0.3413193965*s),
-			encoded(-0.0041960863*l - 0.7034186147*m + 1.7076147010*s)
+		r, g, b := oklabToLinearRGB(lightness, math.Cos(rad)*chroma*scale, math.Sin(rad)*chroma*scale)
+		return encoded(r), encoded(g), encoded(b)
 	}
 	low, high := 0.0, 1.0
 	r, g, b := components(0)
@@ -369,15 +324,11 @@ func encoded(c float64) float64 {
 	return 1.055*math.Pow(c, 1/2.4) - 0.055
 }
 
-// accentMaxSide caps the decoded size (architecture implementation note: a 100 MP cover must not need 400 MB per
-// decode); a box filter keeps the result close to the full-size downsample.
-const accentMaxSide = 2048
-
-// decodeArgs are the ImageMagick arguments of DecodeRGBA (the profile path filled in); decodeArgsVersion is part of
-// accent_for, so changing them recomputes every accent.
+// colorDecodeArgs are the single ImageMagick decode shared by both accent and window colours (192 px Lanczos sRGB).
+// Its hash is part of accent_for and window_colors_for, so changing it recomputes stale entries.
 var (
-	decodeArgs        = "-profile %s -colorspace sRGB -filter Box -resize " + strconv.Itoa(accentMaxSide) + "x" + strconv.Itoa(accentMaxSide) + "> -alpha on -depth 8"
-	decodeArgsVersion = argsVersion(decodeArgs)
+	colorDecodeArgs        = "-profile %s -colorspace sRGB -filter Lanczos -resize " + strconv.Itoa(windowSide) + "x" + strconv.Itoa(windowSide) + "> -alpha on -depth 8"
+	colorDecodeArgsVersion = argsVersion(colorDecodeArgs)
 )
 
 func argsVersion(args string) string {
@@ -385,10 +336,10 @@ func argsVersion(args string) string {
 	return hex.EncodeToString(s[:4])
 }
 
-// DecodeRGBA decodes an image (its source bytes, of type mime) with ImageMagick to sRGB, ICC profile honoured, and
-// returns premultiplied RGBA8 in memory-row order.
+// DecodeRGBA decodes an image (its source bytes, of type mime) with ImageMagick to 192 px sRGB, ICC profile honoured,
+// and returns premultiplied RGBA8 in memory-row order.
 func (r *Renderer) DecodeRGBA(ctx context.Context, mime string, data []byte) ([]byte, int, int, error) {
-	return r.decodeRGBA(ctx, mime, data, decodeArgs)
+	return r.decodeRGBA(ctx, mime, data, colorDecodeArgs)
 }
 
 // decodeRGBA is DecodeRGBA with the ImageMagick arguments dargs (%s is the profile path).
@@ -478,19 +429,23 @@ func parsePAM(b []byte) (w, h, depth int, pixels []byte, err error) {
 	return w, h, depth, b[pos : pos+w*h*depth], nil
 }
 
-// ComputeAccent runs the whole pipeline (§6.7 steps 1–6) on a cover's original bytes.
+// accentFromRGBA computes an Accent from premultiplied RGBA8 pixels (width × height).
+func accentFromRGBA(rgba []byte, w, h int) (Accent, error) {
+	if w <= 0 || h <= 0 || w*h*4 != len(rgba) {
+		return Accent{}, errors.New("expected contiguous RGBA pixels with positive dimensions")
+	}
+	px, err := Sample(downsample32(rgba, w, h))
+	if err != nil {
+		return Accent{}, err
+	}
+	return Select(px), nil
+}
+
+// ComputeAccent runs the whole pipeline (§6.7) on a cover's original bytes.
 func (r *Renderer) ComputeAccent(ctx context.Context, mime string, data []byte) (Accent, error) {
 	rgba, w, h, err := r.DecodeRGBA(ctx, mime, data)
 	if err != nil {
 		return Accent{}, err
 	}
-	small, err := Downsample32(rgba, w, h)
-	if err != nil {
-		return Accent{}, err
-	}
-	px, err := Sample(small)
-	if err != nil {
-		return Accent{}, err
-	}
-	return Select(px), nil
+	return accentFromRGBA(rgba, w, h)
 }

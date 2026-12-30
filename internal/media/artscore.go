@@ -247,12 +247,14 @@ func artHalftone(p []float64, w, h int) float64 {
 	return math.Log10(best)
 }
 
-// AssessArt measures one candidate image: a 512 px native centre crop (halftone) and a <= 2048 px copy (effective
-// resolution, placeholder), from one ImageMagick decode.
+// AssessArt measures one candidate image: metadata, a 512 px native centre crop (halftone), and a <= 2048 px copy
+// (effective resolution, placeholder, scan border), all from one ImageMagick decode.
 func AssessArt(ctx context.Context, magick, file string) (ArtQuality, error) {
 	var q ArtQuality
 	args := append([]string{magick}, magickLimits...)
-	args = append(args, file+"[0]", "-auto-orient", "-colorspace", "sRGB", "-background", "white", "-alpha", "remove", "-alpha", "off",
+	args = append(args, file+"[0]",
+		"-format", "%w|%h|%Q|%m|%[orientation]\n", "-write", "info:-",
+		"-auto-orient", "-colorspace", "sRGB", "-background", "white", "-alpha", "remove", "-alpha", "off",
 		"(", "+clone", "-gravity", "center", "-crop", "512x512+0+0", "+repage", "-colorspace", "gray", "-type", "Grayscale", ")",
 		"(", "-clone", "0", "-resize", "2048x2048^>", "-type", "TrueColor", ")",
 		"-delete", "0", "-depth", "8", "-format", "", "pnm:-")
@@ -265,7 +267,11 @@ func AssessArt(ctx context.Context, magick, file string) (ArtQuality, error) {
 	if err := cmd.Run(); err != nil {
 		return q, fmt.Errorf("%v %s", err, errb.String())
 	}
-	cw, chh, cc, cd, rest, err := artPNM(out.Bytes())
+	infoLine, pnmData, ok := bytes.Cut(out.Bytes(), []byte{'\n'})
+	if !ok {
+		return q, fmt.Errorf("missing metadata header")
+	}
+	cw, chh, cc, cd, rest, err := artPNM(pnmData)
 	if err != nil {
 		return q, err
 	}
@@ -278,11 +284,10 @@ func AssessArt(ctx context.Context, magick, file string) (ArtQuality, error) {
 	if min(cw, chh, bw, bh) < 16 {
 		return q, fmt.Errorf("image too small to judge (%dx%d)", bw, bh)
 	}
-	info, err := exec.CommandContext(ctx, magick, "identify", "-format", "%w|%h|%Q|%m|%[orientation]", file+"[0]").Output()
-	if err != nil {
-		return q, err
+	f := strings.Split(string(infoLine), "|")
+	if len(f) < 5 {
+		return q, fmt.Errorf("bad metadata header %q", infoLine)
 	}
-	f := strings.Split(string(info), "|")
 	q.W, _ = strconv.Atoi(f[0])
 	q.H, _ = strconv.Atoi(f[1])
 	if f[3] == "JPEG" {

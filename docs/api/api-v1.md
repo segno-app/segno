@@ -1563,7 +1563,7 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
 - **Rebuild:** cache key = hash of the style version, the style and the cover ids used. Rebuilt only when the key changes
   after a playlist write, in the background (the old picture stays until the new one is ready). The cover id, and so its
   ETag, changes with the key. A new picture reaches the apps through the change feed, without a playlist version step.
-- **Without ImageMagick** (IM7 `magick` or IM6 `convert`): no generated picture, `cover` stays `null`, and `mosaic` (up
+- **Without ImageMagick** (IM7 `magick`): no generated picture, `cover` stays `null`, and `mosaic` (up
   to 4 album Cover objects of the first distinct albums) is the fallback. `mosaic` is sent whenever `cover` is null.
 
 #### 7.9.16 Client recipe

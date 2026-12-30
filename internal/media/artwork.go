@@ -341,8 +341,7 @@ func (w *Artwork) ask(ctx context.Context, kind, id string, req ArtRequest) (*ca
 				failed = true
 				continue
 			}
-			if c != nil && (best == nil || c.score > best.score ||
-				c.score == best.score && min(c.cover.Width, c.cover.Height) > min(best.cover.Width, best.cover.Height)) {
+			if c != nil && (best == nil || betterCandidate(c.score, c.cover.Width, c.cover.Height, best.score, best.cover.Width, best.cover.Height)) {
 				best = c
 			}
 		}
@@ -396,32 +395,56 @@ func (w *Artwork) try(ctx context.Context, pr Provider, kind, id string, req Art
 	if c == nil {
 		return nil, nil
 	}
-	c.source, c.score = pr.Name, ArtQuality{W: c.cover.Width, H: c.cover.Height}.Score()
-	// Very long strips and huge images are not measured (a 32000x1000 PNG costs 515 MB); the aspect term
-	// ranks a strip last anyway.
-	big := c.cover.Width*c.cover.Height > 40_000_000 || max(c.cover.Width, c.cover.Height) > 3*min(c.cover.Width, c.cover.Height)
-	if w.Magick != "" && !big {
-		q, err := w.assess(ctx, c.data)
-		if err != nil {
-			if w.Log != nil {
-				w.Log.Warn("artwork score", "provider", pr.Name, "id", id, "err", err)
-			}
-		} else {
-			if kind != "artist" {
-				q.Placeholder = false // the placeholder test is calibrated for artist images only
-			} else {
-				q.Border = "" // the border test is calibrated for album covers only (BP-COV-06)
-			}
-			c.q, c.score, c.scored = q, q.Score(), true
-			if q.Placeholder {
-				if w.Log != nil {
-					w.Log.Info("artwork placeholder dropped", "provider", pr.Name, "kind", kind, "id", id)
-				}
-				return nil, nil
-			}
+	c.source = pr.Name
+	q, score, scored, err := w.scoreBytes(ctx, kind, c.cover.Width, c.cover.Height, c.data)
+	if err != nil {
+		if w.Log != nil {
+			w.Log.Warn("artwork score", "provider", pr.Name, "id", id, "err", err)
 		}
+		c.score = score
+		return c, nil
+	}
+	c.q, c.score, c.scored = q, score, scored
+	if scored && q.Placeholder {
+		if w.Log != nil {
+			w.Log.Info("artwork placeholder dropped", "provider", pr.Name, "kind", kind, "id", id)
+		}
+		return nil, nil
 	}
 	return c, nil
+}
+
+// tooBigToAssess skips very long strips and huge images (a 32000x1000 PNG costs 515 MB); the aspect term ranks strips
+// last anyway.
+func tooBigToAssess(w, h int) bool {
+	return w*h > 40_000_000 || max(w, h) > 3*min(w, h)
+}
+
+// betterCandidate is the pipeline's rule: higher score wins; on a tie, the larger short edge wins.
+func betterCandidate(scoreA float64, wA, hA int, scoreB float64, wB, hB int) bool {
+	if scoreA != scoreB {
+		return scoreA > scoreB
+	}
+	return min(wA, hA) > min(wB, hB)
+}
+
+// scoreBytes measures candidate image bytes with ImageMagick (when available and not too large), applying kind-specific
+// placeholder/border rules. On assessment error, nominal score is returned alongside the error.
+func (w *Artwork) scoreBytes(ctx context.Context, kind string, width, height int, data []byte) (ArtQuality, float64, bool, error) {
+	nominal := ArtQuality{W: width, H: height}.Score()
+	if w.Magick == "" || tooBigToAssess(width, height) {
+		return ArtQuality{}, nominal, false, nil
+	}
+	q, err := w.assess(ctx, data)
+	if err != nil {
+		return ArtQuality{}, nominal, false, err
+	}
+	if kind != "artist" {
+		q.Placeholder = false // calibrated for artist images only
+	} else {
+		q.Border = "" // calibrated for album covers only (BP-COV-06)
+	}
+	return q, q.Score(), true, nil
 }
 
 // assess scores image bytes (written to a temporary file for ImageMagick).
@@ -463,7 +486,7 @@ func (w *Artwork) album(ctx context.Context) (bool, error) {
 		if err != nil {
 			return true, err
 		}
-		return true, w.recordAlbum(ctx, id, c, state)
+		return true, w.recordArtwork(ctx, "album", id, c, state)
 	}
 	return false, nil
 }
@@ -492,11 +515,15 @@ func (w *Artwork) albumRequest(ctx context.Context, id string) (ArtRequest, bool
 	return req, true, nil
 }
 
-func (w *Artwork) recordAlbum(ctx context.Context, id string, c *candidate, state string) error {
+func (w *Artwork) recordArtwork(ctx context.Context, kind, id string, c *candidate, state string) error {
+	table := "albums"
+	if kind == "artist" {
+		table = "artists"
+	}
 	return w.St.WriteSeq(ctx, func(tx *store.Tx) error {
 		var old sql.NullString
-		tx.QueryRow("SELECT art_cover_id FROM albums WHERE id = ?", id).Scan(&old)
-		art := old.String // an error or "skipped" keeps what the album had
+		tx.QueryRow("SELECT art_cover_id FROM "+table+" WHERE id = ?", id).Scan(&old)
+		art := old.String // an error or "skipped" keeps what the item had
 		switch state {
 		case "found":
 			if err := insertCover(tx, c.cover, w.Now()); err != nil {
@@ -511,35 +538,37 @@ func (w *Artwork) recordAlbum(ctx context.Context, id string, c *candidate, stat
 		case "none":
 			art = ""
 		}
-		// art_state IS NULL: the import (server stopped) or an upload-less state set meanwhile is not overwritten; a
-		// re-fetch made during the request is answered by it.
-		res, err := tx.Exec("UPDATE albums SET art_cover_id = nullif(?, ''), art_state = ?, art_source = coalesce(?, art_source) "+
+		// art_state IS NULL: an upload-less state set meanwhile is not overwritten; a re-fetch made during the request
+		// is answered by it.
+		res, err := tx.Exec("UPDATE "+table+" SET art_cover_id = nullif(?, ''), art_state = ?, art_source = coalesce(?, art_source) "+
 			"WHERE id = ? AND art_state IS NULL", art, state, sourceOf(c, state), id)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
+		if n, _ := res.RowsAffected(); n != 1 || old.String == art {
 			return nil
 		}
-		if old.String != art {
-			w.touchOld(tx, old.String)
-			return bumpAlbum(tx, id) // its songs and playlists show the album cover too
+		w.touchOld(tx, old.String)
+		if kind == "artist" {
+			_, err = tx.Exec("UPDATE artists SET changed_seq = ? WHERE id = ?", tx.NextSeq(), id)
+			return err
 		}
-		return nil
+		return bumpAlbum(tx, id) // its songs and playlists show the album cover too
 	})
 }
 
-// bumpAlbum puts an album whose served cover changed into the feed with its songs and the playlists that show it.
-func bumpAlbum(tx *store.Tx, id string) error {
-	if _, err := tx.Exec("UPDATE albums SET changed_seq = ? WHERE id = ?", tx.NextSeq(), id); err != nil {
-		return err
-	}
-	for _, q := range []struct{ table, query string }{
-		{"songs", "SELECT id FROM songs WHERE album_id = ? AND removed_at IS NULL"},
-		{"playlists", "SELECT DISTINCT p.id FROM playlists p JOIN playlist_songs ps ON ps.playlist_id = p.id " +
-			"JOIN songs s ON s.id = ps.song_id WHERE s.album_id = ? AND p.cover_id IS NULL AND p.removed_at IS NULL"},
-	} {
-		rows, err := tx.Query(q.query, id)
+type bumpQuery struct{ table, query string }
+
+var albumDependents = []bumpQuery{
+	{"songs", "SELECT id FROM songs WHERE album_id = ? AND removed_at IS NULL"},
+	{"playlists", "SELECT DISTINCT p.id FROM playlists p JOIN playlist_songs ps ON ps.playlist_id = p.id " +
+		"JOIN songs s ON s.id = ps.song_id WHERE s.album_id = ? AND p.cover_id IS NULL AND p.removed_at IS NULL"},
+}
+
+// bumpRows updates changed_seq on every row matched by queries (each taking one arg) so the change feed carries them.
+func bumpRows(tx *store.Tx, queries []bumpQuery, arg any) error {
+	for _, q := range queries {
+		rows, err := tx.Query(q.query, arg)
 		if err != nil {
 			return err
 		}
@@ -563,6 +592,14 @@ func bumpAlbum(tx *store.Tx, id string) error {
 		}
 	}
 	return nil
+}
+
+// bumpAlbum puts an album whose served cover changed into the feed with its songs and the playlists that show it.
+func bumpAlbum(tx *store.Tx, id string) error {
+	if _, err := tx.Exec("UPDATE albums SET changed_seq = ? WHERE id = ?", tx.NextSeq(), id); err != nil {
+		return err
+	}
+	return bumpRows(tx, albumDependents, id)
 }
 
 func insertCover(tx *store.Tx, c library.Cover, now time.Time) error {
@@ -617,7 +654,7 @@ func (w *Artwork) artist(ctx context.Context) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	return true, w.recordArtist(ctx, id, c, state)
+	return true, w.recordArtwork(ctx, "artist", id, c, state)
 }
 
 // artistRequest is what the artist providers get.
@@ -660,40 +697,6 @@ func (w *Artwork) artistRequest(ctx context.Context, id string) (ArtRequest, err
 		req.Aliases = aliases
 	}
 	return req, nil
-}
-
-func (w *Artwork) recordArtist(ctx context.Context, id string, c *candidate, state string) error {
-	return w.St.WriteSeq(ctx, func(tx *store.Tx) error {
-		var old sql.NullString
-		tx.QueryRow("SELECT art_cover_id FROM artists WHERE id = ?", id).Scan(&old)
-		art := old.String // an error or "skipped" keeps the image it had
-		switch state {
-		case "found":
-			if err := insertCover(tx, c.cover, w.Now()); err != nil {
-				return err
-			}
-			if c.scored { // else the background pass scores it
-				if err := storeQuality(tx, c.cover.ID, c.q, true, w.scoreFor()); err != nil {
-					return err
-				}
-			}
-			art = c.cover.ID
-		case "none":
-			art = ""
-		}
-		// art_state IS NULL: the import (server stopped) or an upload-less state set meanwhile is not overwritten; a
-		// re-fetch made during the request is answered by it.
-		res, err := tx.Exec("UPDATE artists SET art_cover_id = nullif(?, ''), art_state = ?, art_source = coalesce(?, art_source) "+
-			"WHERE id = ? AND art_state IS NULL", art, state, sourceOf(c, state), id)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 1 && old.String != art {
-			w.touchOld(tx, old.String)
-			_, err = tx.Exec("UPDATE artists SET changed_seq = ? WHERE id = ?", tx.NextSeq(), id)
-		}
-		return err
-	})
 }
 
 // maxProviderImage caps a provider's image (BP-SEC-02 image limit).

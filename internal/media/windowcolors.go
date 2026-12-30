@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"strconv"
 )
 
 // Window colours (contract §6.9, BP-ACC-04): segno-window-colors, the colours of a whole window painted from a cover.
@@ -17,12 +16,6 @@ const WindowColorsVersion = 1
 
 // windowSide is the longest side of the picture the colours are counted in: another size has other colours.
 const windowSide = 192
-
-// windowDecodeArgs are the ImageMagick arguments of the decode; their hash is part of window_colors_for.
-var (
-	windowDecodeArgs        = "-profile %s -colorspace sRGB -filter Lanczos -resize " + strconv.Itoa(windowSide) + "x" + strconv.Itoa(windowSide) + "> -alpha on -depth 8"
-	windowDecodeArgsVersion = argsVersion(windowDecodeArgs)
-)
 
 // WindowColors are the colours of a window: Scheme is "dark" or "light", the others are "#RRGGBB".
 type WindowColors struct {
@@ -51,18 +44,23 @@ func FallbackWindowColors() WindowColorsObject {
 	return NewWindowColorsObject("", WindowColors{"dark", "#16171A", "#F2F2F5", "#68BEC7"})
 }
 
-// ComputeWindowColors runs the whole pipeline on a cover's original bytes and returns the object as JSON.
-func (r *Renderer) ComputeWindowColors(ctx context.Context, coverID, mime string, data []byte) (string, error) {
-	rgba, w, h, err := r.decodeRGBA(ctx, mime, data, windowDecodeArgs)
-	if err != nil {
-		return "", err
-	}
+// windowColorsFromRGBA computes the WindowColors JSON object from premultiplied RGBA8 pixels.
+func windowColorsFromRGBA(coverID string, rgba []byte, w, h int) (string, error) {
 	c, err := WindowColorsOf(middleSquare(rgba, w, h))
 	if err != nil {
 		return "", err
 	}
 	b, err := json.Marshal(NewWindowColorsObject(coverID, c))
 	return string(b), err
+}
+
+// ComputeWindowColors runs the whole pipeline on a cover's original bytes and returns the object as JSON.
+func (r *Renderer) ComputeWindowColors(ctx context.Context, coverID, mime string, data []byte) (string, error) {
+	rgba, w, h, err := r.DecodeRGBA(ctx, mime, data)
+	if err != nil {
+		return "", err
+	}
+	return windowColorsFromRGBA(coverID, rgba, w, h)
 }
 
 // middleSquare is the middle square of a w × h RGBA8 picture.

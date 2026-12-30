@@ -75,8 +75,7 @@ func (w *Artwork) ScoreOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	q, measured := ArtQuality{W: wd, H: ht}, false
-	big := wd*ht > 40_000_000 || max(wd, ht) > 3*min(wd, ht) // as for candidates: not measured
-	if w.Magick != "" && !big {
+	if w.Magick != "" && !tooBigToAssess(wd, ht) {
 		data, err := os.ReadFile(library.CoverPath(w.DataDir, id, ext))
 		if err == nil {
 			var m ArtQuality

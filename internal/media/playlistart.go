@@ -33,7 +33,7 @@ const (
 	albumListPct = 80        // an album list: at least this share of the songs sit in runs that hold their whole album
 )
 
-// PlaylistArt renders and stores playlist pictures. Bin is the ImageMagick command: IM7 magick or IM6 convert.
+// PlaylistArt renders and stores playlist pictures. Bin is the ImageMagick 7 magick command.
 type PlaylistArt struct {
 	St      *store.Store
 	DataDir string
@@ -46,21 +46,13 @@ type PlaylistArt struct {
 	wake    chan struct{}
 }
 
-// NewPlaylistArt finds ImageMagick (IM7 magick from the tool check, else IM6 convert on the PATH); nil without it:
-// then playlists without an upload keep cover null and send their mosaic.
+// NewPlaylistArt returns the playlist-picture worker when ImageMagick 7 is available; nil without it (playlists
+// without an upload then keep cover null and send their mosaic).
 func NewPlaylistArt(st *store.Store, dataDir string, tools Tools, log *slog.Logger) *PlaylistArt {
-	bin := ""
-	if tools.Magick.OK() {
-		bin = tools.Magick.Path
-	} else if p, err := exec.LookPath("convert"); err == nil {
-		if out, err := exec.Command(p, "-version").Output(); err == nil && strings.Contains(string(out), "ImageMagick") {
-			bin = p
-		}
-	}
-	if bin == "" {
+	if !tools.Magick.OK() {
 		return nil
 	}
-	return &PlaylistArt{St: st, DataDir: dataDir, Bin: bin, Log: log, Now: time.Now, pending: map[string]bool{},
+	return &PlaylistArt{St: st, DataDir: dataDir, Bin: tools.Magick.Path, Log: log, Now: time.Now, pending: map[string]bool{},
 		wake: make(chan struct{}, 1)}
 }
 

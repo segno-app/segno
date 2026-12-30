@@ -3,9 +3,6 @@ package media
 import (
 	"context"
 	"encoding/json"
-	"image"
-	"image/draw"
-	"image/png"
 	"math"
 	"os"
 	"path/filepath"
@@ -65,66 +62,8 @@ func TestAccentGoldenSelection(t *testing.T) {
 	}
 }
 
-// Check B: the reduced PNG, premultiplied RGBA8 at native size → Downsample32 → cg32, with at most 4 bytes off by 1.
-func TestAccentGoldenDownsample(t *testing.T) {
-	n := 0
-	for _, f := range loadGolden(t) {
-		if f.Reduced == "" {
-			continue
-		}
-		name := f.Reduced
-		if f.ID == "22-p3" {
-			// Check B starts from sRGB pixels; Go's PNG decoder ignores iCCP, so use the ColorSync conversion.
-			name = "covers/22-p3.reduced-srgb.png"
-		}
-		fh, err := os.Open(filepath.Join(goldenDir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		img, err := png.Decode(fh)
-		fh.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		b := img.Bounds()
-		nrgba := image.NewNRGBA(b)
-		draw.Draw(nrgba, b, img, b.Min, draw.Src)
-		rgba := make([]byte, len(nrgba.Pix)) // premultiplied as CG does: (c·a + 127) / 255
-		for i := 0; i < len(rgba); i += 4 {
-			a := int(nrgba.Pix[i+3])
-			for c := 0; c < 3; c++ {
-				rgba[i+c] = byte((int(nrgba.Pix[i+c])*a + 127) / 255)
-			}
-			rgba[i+3] = byte(a)
-		}
-		got, err := Downsample32(rgba, b.Dx(), b.Dy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, _ := os.ReadFile(filepath.Join(goldenDir, f.Cg32))
-		diff, maxDiff := 0, 0
-		for i := range want {
-			d := int(got[i]) - int(want[i])
-			if d < 0 {
-				d = -d
-			}
-			if d != 0 {
-				diff++
-				maxDiff = max(maxDiff, d)
-			}
-		}
-		if diff > 4 || maxDiff > 1 {
-			t.Errorf("%s (%dx%d): %d of %d bytes differ, max %d", f.ID, b.Dx(), b.Dy(), diff, len(want), maxDiff)
-		}
-		n++
-	}
-	if n < 20 {
-		t.Fatalf("only %d downsample fixtures", n)
-	}
-}
-
-// End to end on the fixture covers through ImageMagick (the server's real input path, full decode where
-// the vectors were made from a reduced one): the kind must match in at least 90 % (REQ-ACC-01's bar, here on synthetic covers).
+// End to end on the fixture covers through ImageMagick (192 px shared decode + 32×32 box downsample):
+// the kind and colour must match in at least 90 % (REQ-ACC-01's bar).
 func TestAccentGoldenEndToEnd(t *testing.T) {
 	tools := CheckTools(context.Background(), nil)
 	if !tools.Magick.OK() {

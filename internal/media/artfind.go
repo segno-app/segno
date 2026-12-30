@@ -111,19 +111,12 @@ func (w *Artwork) Find(ctx context.Context, kind, id string) error {
 					fc.Status, fc.Error, fc.File = "error", err.Error(), ""
 					break
 				}
-				fc.Score = ArtQuality{W: c.cover.Width, H: c.cover.Height}.Score()
-				big := c.cover.Width*c.cover.Height > 40_000_000 || max(c.cover.Width, c.cover.Height) > 3*min(c.cover.Width, c.cover.Height)
-				if w.Magick != "" && !big {
-					if q, err := w.assess(bg, c.data); err == nil {
-						if kind != "artist" {
-							q.Placeholder = false // calibrated for artist images only
-						} else {
-							q.Border = "" // calibrated for album covers only (BP-COV-06)
-						}
-						fc.Eff, fc.Halftone, fc.Border, fc.Score = q.Eff, q.Halftone, q.Border, q.Score()
-						if q.Placeholder {
-							fc.Status = "placeholder"
-						}
+				q, score, scored, _ := w.scoreBytes(bg, kind, c.cover.Width, c.cover.Height, c.data)
+				fc.Score = score
+				if scored {
+					fc.Eff, fc.Halftone, fc.Border = q.Eff, q.Halftone, q.Border
+					if q.Placeholder {
+						fc.Status = "placeholder"
 					}
 				}
 			}
@@ -137,7 +130,7 @@ func (w *Artwork) Find(ctx context.Context, kind, id string) error {
 		best := -1
 		for _, fallback := range []bool{false, true} {
 			for i, fc := range s.Candidates {
-				if fc.Status == "found" && fc.Fallback == fallback && (best < 0 || better(fc, s.Candidates[best])) {
+				if fc.Status == "found" && fc.Fallback == fallback && (best < 0 || betterCandidate(fc.Score, fc.Width, fc.Height, s.Candidates[best].Score, s.Candidates[best].Width, s.Candidates[best].Height)) {
 					best = i
 				}
 			}
@@ -232,12 +225,4 @@ func (w *Artwork) EndSearch(kind, id string) error {
 // PruneSearches removes every search (at start: a search does not survive a restart).
 func (w *Artwork) PruneSearches() {
 	os.RemoveAll(filepath.Join(w.DataDir, "artwork", "candidates"))
-}
-
-// better is the pipeline's rule (ask): the higher score, on a tie the larger short edge.
-func better(a, b FoundCandidate) bool {
-	if a.Score != b.Score {
-		return a.Score > b.Score
-	}
-	return min(a.Width, a.Height) > min(b.Width, b.Height)
 }

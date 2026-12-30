@@ -66,6 +66,12 @@ func TestAssessArt(t *testing.T) {
 	if !score["ph"].Placeholder || score["clean"].Placeholder {
 		t.Errorf("placeholder: silhouette %v, clean %v", score["ph"].Placeholder, score["clean"].Placeholder)
 	}
+	// Single-invocation info:- header also reports JPEG quality accurately.
+	jpg := mk("q65.jpg", clean, "-quality", "65")
+	jq, err := AssessArt(ctx, magick, jpg)
+	if err != nil || jq.W != 800 || jq.H != 800 || jq.JPEGQ != 65 {
+		t.Errorf("jpeg q65: got %+v err %v", jq, err)
+	}
 }
 
 // The cap: measured images score up to ScoreCap px, unmeasured ones up to 1000 px; a halftone scan at
