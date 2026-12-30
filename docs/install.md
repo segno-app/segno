@@ -232,9 +232,9 @@ folder in the config must be accessible to it.
    sudo -u segno segno tools      # ffmpeg, ffprobe, magick, rsgain found?
    ```
 
-   The web page is at `http://<host>:7440/` (the port from `listen`); sign in with the admin account. The Queues page
-   (Library → Queues) is the live remote: it controls the device that plays, and sets what happens at the end of a
-   queue. Library → Player (`http://<host>:7440/player/`) plays music in the browser.
+   The web page is at `http://<host>:7440/` (the port from `listen`); sign in with the admin account. Library → Player
+   (`http://<host>:7440/player/`) plays music and controls other devices from the browser; Manage → Devices sets what
+   happens after every queue.
 
    `systemctl start` and `restart` report no error when Segno stops again right away; the log does.
 

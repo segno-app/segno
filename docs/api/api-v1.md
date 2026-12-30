@@ -1249,7 +1249,7 @@ separate `/live/edit` endpoint.
     `activePlayer`.
   - Otherwise, a playable caller (`canPlay: true`) becomes `activePlayer` immediately (there is no cross-device resume
     window).
-  - A non-player caller (`canPlay: false`, e.g. the web Queues remote) activates the last online playable device, or
+  - A non-player caller (`canPlay: false`, e.g. a remote script) activates the last online playable device, or
     receives `409 no_player { devices }` if none is online.
 - **Output menu (`action: "transfer"`):** `POST /api/v1/live/command { "action": "transfer", "toDeviceId": "…" }` moves
   `activePlayer` to `toDeviceId` in a single atomic write (`activationKind: "transfer"`). Returns `400 cannot_play` if
@@ -1376,7 +1376,7 @@ built by Segno.
   `releaseCount`, so the apps can hide those two entries.
 
 **Album grouping and ReplayGain: the apps apply them; these are the shared rules.** Every client must
-do exactly this. The album run rule decides ReplayGain, queue titles and the web's cover strip; the album block rule
+do exactly this. The album run rule decides ReplayGain and queue titles; the album block rule
 decides how a queue's songs are listed.
 
 *Album run rule:*
@@ -1391,7 +1391,7 @@ decides how a queue's songs are listed.
   albums is not in a run.
 - The gain rule below uses runs of **2 or more**; display uses the album block rule.
 
-*Album block rule* (display of a queue's songs: the queue sheet, the web Queues page, `include=runs`):
+*Album block rule* (display of a queue's songs: the queue sheet, `include=runs`):
 - An **album block** is an album run (rule above) of **at least 3** items: consecutive items with the same `albumId`,
   in any track order. Disc and track numbers are not compared. A missing song never belongs to a block.
 - A block shows as the album (header with cover, name, album artist; disc headers when it spans discs); **every other
@@ -1471,9 +1471,8 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
   as is. The picture key includes the style version (`v4-fill`).
 - **Storage:** like an uploaded cover, marked generated, served with the normal cover
   sizes as the playlist's `cover`, whose Cover object carries `generated: true` (in Playlist objects wherever they are
-  sent, the change feed included; absent for uploads and for a one-album playlist's album cover). Clients key on the
-  flag, not on the `pg_` id prefix; the web draws a generated picture straight on the card. An upload always wins;
-  clearing the upload goes back to the generated picture.
+  sent, the change feed included; absent for any previously uploaded cover and for a one-album playlist's album cover).
+  Clients key on the flag, not on the `pg_` id prefix. A stored uploaded cover takes precedence over a generated picture.
 - **Rebuild:** cache key = hash of the style version, the style and the cover ids used. Rebuilt only when the key changes
   after a playlist write, in the background (the old picture stays until the new one is ready). The cover id, and so its
   ETag, changes with the key. A new picture reaches the apps through the change feed, without a playlist version step.

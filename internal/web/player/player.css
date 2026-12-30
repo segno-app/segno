@@ -414,6 +414,8 @@ button:disabled { color: var(--off); cursor: default; }
 /* Small windows */
 @media (width < 1100px) {
   .head nav .icon { display: none; }
+  .manage span { display: none; }
+  .manage { padding: 0; }
   .queue { position: absolute; right: 0; top: 0; bottom: 0; z-index: 2; width: min(360px, 100%); background: #101214; box-shadow: -10px 0 40px rgb(0 0 0 / .5); }
   .bar .vol { display: none; }
   .bar .playon.away { min-width: 72px; }
@@ -439,7 +441,7 @@ button:disabled { color: var(--off); cursor: default; }
   .bar .transport { gap: 0; }
   .bar .tools { display: none; }
 }
-@media (width < 780px) { .dj span, .manage span { display: none; } .dj:has(span), .manage { padding: 0; } }
+@media (width < 780px) { .dj span { display: none; } .dj:has(span) { padding: 0; } }
 /* Movement between pages (motion.js): the page fades, a cover both pages show travels. Only what changes takes part; a
    click goes through to the new page. A cover moves as a spring does; the old page is gone before the new one comes, so
    that they never lie on each other under it. */

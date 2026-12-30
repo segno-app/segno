@@ -271,7 +271,7 @@ func itoa(n int) string {
 	return string(b)
 }
 
-func TestWebConnectRemote(t *testing.T) {
+func TestWebNotFoundAndEndOfQueue(t *testing.T) {
 	e := newAPI(t)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
@@ -282,11 +282,15 @@ func TestWebConnectRemote(t *testing.T) {
 	if code, body := c.get("/api/v1/nope"); code != 404 || !strings.Contains(body, "not_found") {
 		t.Fatalf("/api/v1/nope: %d %s", code, body)
 	}
-	if code, _ := c.get("/admin"); code != 404 {
-		t.Fatalf("/admin still served: %d", code)
+	for _, retired := range []string{"/admin", "/queues", "/playlists", "/live/events"} {
+		if code, _ := c.get(retired); code != 404 {
+			t.Fatalf("GET %s still served: %d", retired, code)
+		}
 	}
-	if code, _ := c.get("/queues"); code != 404 {
-		t.Fatalf("/queues still served: %d", code)
+	for _, retired := range []string{"/live/command", "/live/transfer", "/queues/delete", "/playlists/delete", "/playlists/cover"} {
+		if res := c.post(retired, url.Values{}); res.StatusCode != 404 {
+			t.Fatalf("POST %s still served: %d", retired, res.StatusCode)
+		}
 	}
 	if res := c.post("/settings/end-of-queue", url.Values{"end": {"liked"}}); res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/devices?") {
 		t.Fatalf("setting: %d %s", res.StatusCode, res.Header.Get("Location"))

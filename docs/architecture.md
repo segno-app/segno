@@ -243,17 +243,16 @@ media work.
     A restart loses at most those.
   - Correctness still comes from the versioned queue write (ADR-06); the timing rules need deterministic tests with the
     injected clock.
-  - The web pages are a remote, not a player: they live at `/` and use cookie routes as the user's web session device
-    (`admin-web-<user id>`). The web player at `/player/` is a client like the apps (ADR-17).
+  - The management web pages at `/` never play audio (their web session device is `admin-web-<user id>`, and
+    `/devices` configures the per-user end-of-queue setting via `POST /settings/end-of-queue`). The web player at
+    `/player/` is a client like the apps (ADR-17).
 - **Code map**: `internal/playback`: `live.go` (live view, `live_state`, play target, presence), `command.go` (commands,
   Play rule), `edit.go`, `transfer.go` (hand-off), `lease.go` (grant, expiry timer, giving an expired lease back, stop
   on a grant elsewhere), `results.go` (`queue.command` and its result), `station.go` and `djqueue.go` (DJ queues, refill, end-of-queue switch),
   `track.go` and `plays.go` (plays and album resume points from the holder's writes). `internal/push`:
-  `Hub.Publish(user, device, …)` reaches one device's sockets (`queue.command`) or all of the user's (`live.updated`);
-  `serverTime` is added when a frame is written; `ServeShared` gives the web one connection per tab, which is not
-  presence. Web remote: `internal/web/live.go` (cookie routes `GET /live/events`, `POST /live/command`,
-  `POST /live/transfer`, `POST /settings/end-of-queue`, as the user's web session device), `queueview.go`, `static/live.js`. The API
-  side is `internal/httpapi/live.go`; device kinds are `internal/devkind`.
+  `Hub.Publish(user, device, …)` reaches one device's socket (`queue.control`) or all of the user's (`live.updated`);
+  `serverTime` is added when a frame is written. Web end-of-queue setting: `internal/web/devices.go`
+  (`POST /settings/end-of-queue`). The API side is `internal/httpapi/live.go`; device kinds are `internal/devkind`.
 - **Times**: lease 70 s, heartbeat 30 s, command TTL 5 s, result wait 6 s (`ResultWait`, `resultTimeoutMs` on the
   wire), presence grace 5 s (one presence rule, BP-CONN-37), resume window 10 min. The result timeout, the presence grace
   and the resume-window end run on wall-clock timers (`time.AfterFunc`); the rest reads `Service.Now`. Tests shorten

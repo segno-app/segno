@@ -224,8 +224,8 @@ func (s *Server) retired(r *http.Request, user string, ids []string, kept string
 	}
 }
 
-// validDeviceID: the id lands in HTML attributes of the web remote, so no quotes, angle brackets, ampersand, backslash,
-// spaces, control or non-ASCII bytes, and at most 128 bytes (BP-AUTH-07). UUIDs and the clients' own ids fit.
+// validDeviceID keeps device IDs safe in HTML attributes, logs, and URLs: no quotes, angle brackets, ampersand,
+// backslash, spaces, control or non-ASCII bytes, and at most 128 bytes (BP-AUTH-07). UUIDs and clients' ids fit.
 func validDeviceID(id string) bool {
 	if len(id) > 128 {
 		return false

@@ -267,4 +267,41 @@ func TestWebEndOfQueueSetting(t *testing.T) {
 	if !strings.HasPrefix(l, "/devices?") || mode() != "stop:" || !strings.Contains(l, "Saved") {
 		t.Fatalf("stop: %s %s", l, mode())
 	}
+
+	// Unauthenticated POST redirects to login; cross-origin POST is forbidden.
+	anon := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequest("POST", srv.URL+"/settings/end-of-queue", strings.NewReader("end=calm"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	if res, err := anon.Do(req); err != nil || res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/login") {
+		t.Fatalf("unauthenticated POST: %v %v", err, res)
+	}
+	req, _ = http.NewRequest("POST", srv.URL+"/settings/end-of-queue", strings.NewReader("end=calm"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://evil.example")
+	if res, err := web.Do(req); err != nil || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("cross-origin POST: %v %v", err, res)
+	}
+
+	// Non-admin user updates their own setting without affecting alice's.
+	bob, err := e.srv.Auth.AddUser(t.Context(), "bob", "bob-password-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar := &cookieJar{}
+	bobWeb := &admin{&http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, t, srv.URL}
+	res := bobWeb.post("/login", url.Values{"username": {"bob"}, "password": {"bob-password-1"}})
+	jar.c = res.Cookies()[0]
+	if l := bobWeb.post("/settings/end-of-queue", url.Values{"end": {"energy"}}).Header.Get("Location"); !strings.HasPrefix(l, "/devices?") || !strings.Contains(l, "Saved") {
+		t.Fatalf("bob POST: %s", l)
+	}
+	if bm, bst := e.play.EndOfQueue(t.Context(), bob.ID); bm != "station" || bst != "energy" {
+		t.Fatalf("bob setting: %s:%s", bm, bst)
+	}
+	if m := mode(); m != "stop:" {
+		t.Fatalf("alice setting changed by bob: %s", m)
+	}
+	if code, body := bobWeb.get("/devices"); code != 200 || !strings.Contains(body, `<option value="energy" selected>`) {
+		t.Fatalf("bob devices page: %d", code)
+	}
 }

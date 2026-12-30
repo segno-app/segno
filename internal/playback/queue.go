@@ -802,7 +802,7 @@ func (s *Service) conflict(ctx context.Context, db q, r *row, viewer string) err
 	return &ErrConflict{Code: "version_conflict", Current: s.render(ctx, db, r, viewer, true)}
 }
 
-// Delete deletes a queue (the web Queues page).
+// Delete deletes a queue (DELETE /api/v1/queues/{id}).
 func (s *Service) Delete(ctx context.Context, user, device, id string, version int64, force bool) error {
 	return s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := load(ctx, tx, user, id)

@@ -110,8 +110,8 @@ func TestWebLoginPerUser(t *testing.T) {
 	}
 }
 
-// The sign-in's device.id ends up in HTML attributes of the web remote, so it is
-// limited to printable ASCII without quotes, angle brackets, backslash and spaces, up to 128 bytes (BP-AUTH-07).
+// Sign-in device.id is limited to printable ASCII without quotes, angle brackets, backslash and spaces,
+// up to 128 bytes (BP-AUTH-07).
 func TestLoginRefusesOddDeviceIDs(t *testing.T) {
 	e := newAPI(t)
 	e.token = ""
