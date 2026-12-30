@@ -165,7 +165,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 }
 
 // FormatTime is the contract's timestamp format: RFC 3339, UTC, milliseconds (§2.10).
-func FormatTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z") }
+func FormatTime(t time.Time) string { return catalog.FormatTime(t.UnixMilli()) }
 
 // BodyBytes is the request body limit (contract §14).
 const BodyBytes = 2 << 20

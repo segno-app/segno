@@ -777,7 +777,7 @@ func newRow(user, device, name string, items []string, now int64) *row {
 	return r
 }
 
-func (s *Service) List(ctx context.Context, user, viewer string, withItems, _ bool) ([]*Queue, error) {
+func (s *Service) List(ctx context.Context, user, viewer string, withItems bool) ([]*Queue, error) {
 	list, err := scanRows(s.St.R.QueryContext(ctx, "SELECT "+rowCols+" FROM queues WHERE user_id = ?"+
 		" ORDER BY coalesce(played_at, updated_at) DESC, id", user))
 	if err != nil {

@@ -127,7 +127,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, p *principal) {
 	body := map[string]any{}
 	for t, part := range res {
 		if part.Items, err = s.liveAlbums(r, p, part.Items); err != nil {
-			s.m3Error(w, r, err)
+			s.queueError(w, r, err)
 			return
 		}
 		if part.Items, err = selectAll(part.Items, fieldsParam(r)); err != nil {

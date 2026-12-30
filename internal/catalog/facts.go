@@ -119,17 +119,9 @@ func (c *Catalog) MusicBrainzIDs(ctx context.Context, albumID string) MusicBrain
 
 // strings runs a one-column query; nil on an error.
 func (c *Catalog) strings(ctx context.Context, q string, args ...any) []string {
-	rows, err := c.St.R.QueryContext(ctx, q, args...)
+	out, err := c.ids(ctx, q, args...)
 	if err != nil {
 		return nil
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var v string
-		if rows.Scan(&v) == nil {
-			out = append(out, v)
-		}
 	}
 	return out
 }

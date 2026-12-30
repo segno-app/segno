@@ -692,7 +692,7 @@ func TestStationStartsFreshAndAppearsInQueues(t *testing.T) {
 	if fresh.ID == q.ID || fresh.Station != "liked" || fresh.Name != "Liked" {
 		t.Fatalf("expected fresh Liked DJ queue, got %+v (old %s)", fresh, q.ID)
 	}
-	list, err := e.s.List(e.ctx, "u_1", "phone", false, false)
+	list, err := e.s.List(e.ctx, "u_1", "phone", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1390,7 +1390,7 @@ func TestDJQueueRetentionAndFreshEOQ(t *testing.T) {
 	}
 
 	// Both DJ queues appear in GET /queues.
-	items, err := e.s.List(e.ctx, "u_1", "phone", false, false)
+	items, err := e.s.List(e.ctx, "u_1", "phone", false)
 	if err != nil {
 		t.Fatal(err)
 	}

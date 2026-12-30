@@ -127,7 +127,7 @@ func (c *Catalog) Search(ctx context.Context, user string, p url.Values) (map[st
 		types = nil
 		for _, t := range strings.Split(v, ",") {
 			t = strings.TrimSpace(t)
-			if !contains(SearchTypes, t) {
+			if !slices.Contains(SearchTypes, t) {
 				return nil, &ErrBadParam{"types", "album, artist, song, playlist"}
 			}
 			types = append(types, t)
@@ -157,7 +157,7 @@ func (c *Catalog) Search(ctx context.Context, user string, p url.Values) (map[st
 		for _, part := range strings.Split(v, ",") {
 			t, n, ok := strings.Cut(strings.TrimSpace(part), ":")
 			num, err := strconv.Atoi(n)
-			if !ok || !contains(SearchTypes, t) || err != nil || num < 1 || num > 100 {
+			if !ok || !slices.Contains(SearchTypes, t) || err != nil || num < 1 || num > 100 {
 				return nil, &ErrBadParam{"limits", "type:number with numbers from 1 to 100"}
 			}
 			limits[t] = num
@@ -197,15 +197,6 @@ func (c *Catalog) Search(ctx context.Context, user string, p url.Values) (map[st
 		out[t] = res
 	}
 	return out, nil
-}
-
-func contains(list []string, v string) bool {
-	for _, s := range list {
-		if s == v {
-			return true
-		}
-	}
-	return false
 }
 
 // prefixOfAny reports whether w starts a word of list, or, when anywhere (w is CJK, see cjk), occurs in one.

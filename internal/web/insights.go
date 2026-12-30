@@ -70,7 +70,7 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 		s.internal(w, r, err)
 		return
 	}
-	qs, err := s.Play.List(ctx, u.ID, webDevice(u), true, true)
+	qs, err := s.Play.List(ctx, u.ID, webDevice(u), true)
 	if err != nil {
 		s.internal(w, r, err)
 		return

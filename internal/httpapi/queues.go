@@ -50,14 +50,12 @@ func (s *Server) queueError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, playback.ErrTooManyItems):
 		s.problemExt(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "Too many items", "",
 			map[string]any{"limit": playback.MaxItems})
+	case errors.Is(err, playback.ErrTooManyPlays):
+		s.problemExt(w, r, http.StatusRequestEntityTooLarge, "payload_too_large", "Too many plays", "",
+			map[string]any{"limit": playback.MaxPlaysPerUpload})
 	default:
 		s.internal(w, r, err)
 	}
-}
-
-func (s *Server) writeQueue(w http.ResponseWriter, r *http.Request, status int, q *playback.Queue) {
-	w.Header().Set("ETag", `"`+strconv.FormatInt(q.Version, 10)+`"`)
-	s.writeJSON(w, r, status, q)
 }
 
 func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal) {
@@ -68,7 +66,7 @@ func (s *Server) listQueues(w http.ResponseWriter, r *http.Request, p *principal
 		s.badRequest(w, r, "station", "all or absent")
 		return
 	}
-	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withEntries || runs, true)
+	list, err := s.Play.List(r.Context(), p.User.ID, p.Device, withEntries || runs)
 	if err != nil {
 		s.queueError(w, r, err)
 		return

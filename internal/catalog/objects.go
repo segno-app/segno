@@ -740,9 +740,7 @@ const artistOtherAlbumsSQL = "SELECT a.id FROM albums a WHERE a.removed_at IS NU
 	"AND a.id NOT IN (SELECT aa.album_id FROM album_artists aa WHERE aa.artist_id = ?1 AND aa.role = 1) ORDER BY " + discographyOrder
 
 // discographyOrder: original release date, else release date, else year; then sortName.
-const discographyOrder = "coalesce(json_extract(a.doc, '$.originalReleaseDate.year') * 10000 + " +
-	"coalesce(json_extract(a.doc, '$.originalReleaseDate.month'), 0) * 100 + coalesce(json_extract(a.doc, '$.originalReleaseDate.day'), 0), " +
-	"CAST(nullif(a.release_sort, '') AS INTEGER), a.year * 10000, 0), a.sort_key, a.id"
+const discographyOrder = discographyDate + ", a.sort_key, a.id"
 
 func (c *Catalog) ids(ctx context.Context, query string, args ...any) ([]string, error) {
 	return queryIDs(ctx, c.St.R, query, args...)

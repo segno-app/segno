@@ -119,7 +119,7 @@ func (s *Server) list(typ string) handlerFunc {
 		}
 		if typ == "album" {
 			if page.Items, err = s.liveAlbums(r, p, page.Items); err != nil {
-				s.m3Error(w, r, err)
+				s.queueError(w, r, err)
 				return
 			}
 		}
@@ -185,7 +185,7 @@ func (s *Server) album(w http.ResponseWriter, r *http.Request, p *principal) {
 	}
 	live, err := s.liveAlbums(r, p, []any{a})
 	if err != nil {
-		s.m3Error(w, r, err)
+		s.queueError(w, r, err)
 		return
 	}
 	sel, err := catalog.Select(live[0], fieldsParam(r))
@@ -228,7 +228,7 @@ func (s *Server) artist(w http.ResponseWriter, r *http.Request, p *principal) {
 			items[i] = al
 		}
 		if body["albums"], err = s.liveAlbums(r, p, items); err != nil {
-			s.m3Error(w, r, err)
+			s.queueError(w, r, err)
 			return
 		}
 	}
@@ -282,7 +282,7 @@ func (s *Server) recentAlbums(w http.ResponseWriter, r *http.Request, p *princip
 			s.catalogError(w, r, err)
 			return
 		}
-		s.m3Error(w, r, err)
+		s.queueError(w, r, err)
 		return
 	}
 	if page.Items, err = selectAll(page.Items, fieldsParam(r)); err != nil {
