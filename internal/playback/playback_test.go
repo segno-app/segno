@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -1257,5 +1258,192 @@ func TestLastPlayerStickyWindowForPlayLoadSwitchAndJump(t *testing.T) {
 	res = e.cmd("phone", CommandInput{Action: "jump", EntryID: entries2[0].EntryID, SongID: &entries2[0].SongID, Index: ptr(0)})
 	if res.Live.ActivePlayer == nil || res.Live.ActivePlayer.DeviceID != "phone" {
 		t.Fatalf("jump after 10m window should play on caller (phone), got %+v", res.Live.ActivePlayer)
+	}
+}
+
+func TestLastTrackMidQualificationDropsBookmarkOnTransitionToNextAlbum(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Contiguous full 3-track album al_1 (so_1, so_2, so_7) followed by al_2 (so_3, so_4).
+	q := e.cmd("phone", CommandInput{
+		Action:     "load",
+		SongIDs:    &[]string{"so_1", "so_2", "so_7", "so_3", "so_4"},
+		TargetHere: true,
+	}).Live.Queue
+	entries := *q.Entries
+	// Qualify track 1 (so_1), skip track 2 (so_2), hear 60 s of track 3 (so_7) -> no complete album pass.
+	e.advance(60 * time.Second)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: q.Playback.PlayInstanceID, SongID: "so_1", QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	pi3 := "pi-al1-last"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[2].EntryID, SongID: ptr("so_7"), Index: ptr(2), PositionMs: 0, PlayInstanceID: &pi3,
+	})
+	e.advance(60 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[2].EntryID, SongID: ptr("so_7"), Index: ptr(2), PositionMs: 60_000, PlayInstanceID: &pi3,
+	})
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: pi3, SongID: "so_7", QueueID: q.ID, PlayedAt: catalog.FormatTime(e.now.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	// Bookmark stays while on track 3.
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); err != nil || rp.SongID != "so_7" {
+		t.Fatalf("expected bookmark on so_7 while still playing, got %v %+v", err, rp)
+	}
+	// Advance naturally into al_2 (so_3) without finishing the queue -> al_1's bookmark must be dropped.
+	pi4 := "pi-al2-first"
+	e.advance(60 * time.Second)
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[3].EntryID, SongID: ptr("so_3"), Index: ptr(3), PositionMs: 0, PlayInstanceID: &pi4,
+	})
+	if rp, err := e.s.GetResume(e.ctx, "u_1", "al_1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("advancing off counted last track into next album should drop bookmark, got %v %+v", err, rp)
+	}
+}
+
+func TestEditRefillConcurrentSwitchDoesNotReturnStaleQueueWithNewRevision(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone", "mac")
+
+	qA, albums := e.station()
+	first := albums[0]
+	var drop []string
+	curA := e.liveRowOf(qA.ID)
+	for i, a := range albums {
+		if a != first {
+			drop = append(drop, curA.entryIDs[i])
+		}
+	}
+	if len(drop) == 0 {
+		t.Fatalf("expected second album to remove: %v", albums)
+	}
+	origVer := curA.itemsVersion
+
+	// Hold refillMu so edit_remove commits its tx and blocks right before refill.
+	e.s.refillMu.Lock()
+	done := make(chan *CommandResponse, 1)
+	go func() {
+		res, _, err := e.s.Command(e.ctx, "u_1", "phone", CommandInput{Action: "edit_remove", EntryIDs: drop})
+		if err != nil {
+			t.Errorf("edit_remove: %v", err)
+		}
+		done <- res
+	}()
+	// Wait until edit_remove's write tx commits (itemsVersion bumps).
+	deadline := time.Now().Add(2 * time.Second)
+	for e.liveRowOf(qA.ID).itemsVersion == origVer {
+		if time.Now().After(deadline) {
+			e.s.refillMu.Unlock()
+			t.Fatal("timed out waiting for edit_remove tx to commit")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Switch to a different queue B on mac while edit_remove is waiting on refillMu.
+	qBRes := e.cmd("mac", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true})
+	qBRev := qBRes.Live.LiveRevision
+	e.s.refillMu.Unlock()
+
+	editRes := <-done
+	if editRes == nil || editRes.Live == nil || editRes.Live.Queue == nil {
+		t.Fatalf("missing edit response: %+v", editRes)
+	}
+	if editRes.Live.Queue.ID == qA.ID && editRes.Live.LiveRevision >= qBRev {
+		t.Fatalf("edit response returned stale queue %s stamped with newer revision %d (B rev %d)",
+			editRes.Live.Queue.ID, editRes.Live.LiveRevision, qBRev)
+	}
+}
+
+func TestDJQueueRetentionAndFreshEOQ(t *testing.T) {
+	e := newEnv(t)
+	e.p.setOnline("phone")
+
+	// Start Liked DJ (q1) and pause it.
+	q1, _ := e.station()
+	e.cmd("phone", CommandInput{Action: "pause"})
+
+	// Configure EOQ to start Liked, load plain al_1, and finish it -> creates a fresh DJ queue q2 != q1.
+	if err := e.s.SetEndOfQueue(e.ctx, "u_1", "station", "liked"); err != nil {
+		t.Fatal(err)
+	}
+	plain := e.cmd("phone", CommandInput{Action: "load", AlbumID: "al_1", TargetHere: true}).Live.Queue
+	entries := *plain.Entries
+	last := entries[len(entries)-1]
+	e.patch("phone", PlaybackPatch{
+		QueueID: plain.ID, EntryID: &last.EntryID, SongID: &last.SongID, Index: ptr(len(entries) - 1),
+		PositionMs: 200_000, Finished: true,
+	})
+	live, err := e.s.Live(e.ctx, "u_1", "phone")
+	if err != nil || live.Queue == nil {
+		t.Fatalf("live after EOQ: %v %+v", err, live)
+	}
+	q2 := live.Queue
+	if q2.Station != "liked" || q2.ID == q1.ID {
+		t.Fatalf("EOQ should create a fresh DJ queue != %s, got id=%s station=%q", q1.ID, q2.ID, q2.Station)
+	}
+
+	// Both DJ queues appear in GET /queues.
+	items, err := e.s.List(e.ctx, "u_1", "phone", false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+	if !slices.Contains(ids, q1.ID) || !slices.Contains(ids, q2.ID) {
+		t.Fatalf("expected both DJ queues %s and %s in List, got %v", q1.ID, q2.ID, ids)
+	}
+
+	// Idle DJ queue q1 expires after IdleTTL (14 days) while live q2 is kept.
+	e.cmd("phone", CommandInput{Action: "pause"})
+	e.advance(IdleTTL + time.Hour)
+	if err := e.s.Prune(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Get(e.ctx, "u_1", "phone", q1.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("idle DJ queue %s should expire after IdleTTL, got %v", q1.ID, err)
+	}
+	if _, err := e.s.Get(e.ctx, "u_1", "phone", q2.ID); err != nil {
+		t.Fatalf("live DJ queue %s should be kept by Prune, got %v", q2.ID, err)
+	}
+}
+
+func TestHistoricalShortTrackUploadDoesNotSetLastStartedAt(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	e.p.setOnline("phone")
+
+	// Queue with short track so_short (al_3, 20 s) followed by so_1 (al_1), actively playing at index 1.
+	q := e.cmd("phone", CommandInput{
+		Action:     "load",
+		SongIDs:    &[]string{"so_5", "so_6", "so_short", "so_1"},
+		TargetHere: true,
+	}).Live.Queue
+	entries := *q.Entries
+	piNext := "pi-short-next"
+	e.patch("phone", PlaybackPatch{
+		QueueID: q.ID, EntryID: &entries[3].EntryID, SongID: ptr("so_1"), Index: ptr(3), PositionMs: 1000, PlayInstanceID: &piNext,
+	})
+
+	// Historical upload (2 h old) for so_short referencing this active queue must NOT set al_3's lastStartedAt.
+	old := e.now.Add(-2 * time.Hour)
+	if _, err := e.s.UploadPlays(e.ctx, "u_1", "phone", []PlayInput{{
+		PlayInstanceID: "pi-old-short",
+		SongID:         "so_short",
+		QueueID:        q.ID,
+		PlayedAt:       catalog.FormatTime(old.UnixMilli()),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.startedAt("albums", "al_3"); got.Valid {
+		t.Fatalf("historical short-track upload must not set lastStartedAt, got %d", got.Int64)
 	}
 }

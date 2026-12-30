@@ -1083,9 +1083,9 @@ or 2-phase provisional handoffs:
 The server manages how long queues live: by age, below. Play of an album or playlist switches to the queue
 it already has instead of adding one (the `load` row of §7.9.5), so the Queues list holds about one row per
 album or playlist visit. There is no queue limit a client can hit (no `413`); a safety cap keeps the user's
-200 newest other queues (by `playedAt`, else `updatedAt`) right after each queue Segno creates (`load`, `new`) and
-deletes older ones. It guards against a client that loads in a loop and does not act in normal use. DJ queues (§10.1)
-do not count toward the 200 and are never deleted by the cap; nor are the live queue and a leased queue.
+200 newest non-live, non-leased queues (by `playedAt`, else `updatedAt`) right after each queue Segno creates
+(`load`, `new`) and deletes older ones. It guards against a client that loads in a loop and does not act in normal
+use. DJ queues (§10.1) are capped and aged uniformly with plain queues; the live queue and any active queue are exempt.
 
 Once a day (with the backup) the server also deletes every queue that no device holds a lease on and that has not been
 touched for:
@@ -1218,7 +1218,7 @@ Responses:
 | `next`, `previous` | | When an online `activePlayer` is playing (and is not the caller, or is a remote controller), forwards `queue.control` and returns `202 { sent: true, liveRevision }`. Otherwise Segno advances/rewinds the live queue directly (`200 { live }`). `next` at the end with repeat `off`: `400 end_of_queue`. |
 | `seek` | `positionMs` | Same routing as `next`: `202` `queue.control` to online `activePlayer`, else applied directly (`200 { live }`). |
 | `jump` | `index` or `entryId`, `songId?`, `positionMs?` | Same routing as `next`; `songId` mismatch at `index` returns `409 index_mismatch` with `current`. |
-| `load` | one of `albumId`, `playlistId`, `artistId`, `songIds`, `stationId`; with `artistId`: `order` (`discography` \| `newest` \| `best`) and `shuffle?`; `index?`, `positionMs?`, `name?`, `target?` | Reuses a plain matching album/playlist queue, continues a station's DJ queue (§10.1), or creates a new queue and makes it live, activating the target player (`200 { live }`). Empty source: `400 empty_queue`; unknown artist: `404 not_found`. |
+| `load` | one of `albumId`, `playlistId`, `artistId`, `songIds`, `stationId`; with `artistId`: `order` (`discography` \| `newest` \| `best`) and `shuffle?`; `index?`, `positionMs?`, `name?`, `target?` | Reuses a plain matching album/playlist queue, starts a fresh DJ queue for `stationId` (or keeps the live queue if that station is already playing, §10.1), or creates a new queue and makes it live, activating the target player (`200 { live }`). Empty source: `400 empty_queue`; unknown artist: `404 not_found`. |
 | `new` / `new_queue` | `name?`, `songIds?`, `targetHere?` | Creates a new live queue: empty (clearing `activePlayer`) when `songIds` is omitted/empty, or populated and activated like `load` when `songIds` is provided (`200 { live }`). |
 | `clear` | | Empties the current live queue and clears `activePlayer` (`200 { live }`). |
 | `switch` | `queueId`, `index?`, `positionMs?`, `target?` | Switches the live queue to `queueId` and activates the target player (`200 { live }`). Switching to an empty queue clears `activePlayer`. |
@@ -1231,9 +1231,8 @@ Responses:
 | `edit_move` | `entryId` or `entryIds`, `toIndex`; optional `baseItemsVersion` | Moves entry/entries as one block (preserving queue order) so the first lands at `toIndex`, bumping `itemsVersion` (`200 { live }`). Unknown `entryId` returns `409 index_mismatch` with `current`. |
 
 **Station refill is Segno's** (§10.1). When the current item enters the last queued album (on a `PATCH /live/playback`
-track advance, Segno-applied `next`/`jump`, edit, or station start), Segno appends the next album and prunes already-played
-albums in the same transaction, bumping `itemsVersion`. An album left early by hand (`cause` `next`, `previous` or
-`jump` before its last track with fewer than half its tracks heard) is recorded as `skipped`.
+track advance, Segno-applied `next`/`jump`, or queue edit), Segno appends the next album (pruning already-played albums
+on playback advances, without pruning on edits) and bumps `itemsVersion`. Only `skipAlbum` records an album as `skipped`.
 
 #### 7.9.6 (Merged into §7.9.5)
 
@@ -1299,12 +1298,10 @@ admin page it reads "At the end of a queue: Stop / Continue with [station]".
   positionMs, finished: true }`.
 - **`station`:** the active player plays the last song to its end and sends `PATCH /api/v1/live/playback { queueId,
   positionMs, finished: true }` as with `stop`. When a **plain live** queue finishes this way (repeat off), Segno
-  **switches directly to the station** in one step: the station's DJ queue (continued at its place by §10.1, refilled,
-  made live) becomes the live queue with the finishing device as `activePlayer` (`activationKind: "play"`), broadcasting
-  `live.updated` with full `entries[]`. A DJ queue left more than 12 hours ago starts its current song from 0:00.
-  - Album queues are never changed: nothing is appended to them, they never become DJ queues. The DJ queue stays
-    hidden (left out of `GET /queues`).
-  - The DJ queue's `updatedBy` (and `createdBy` when it is new) is the device that was playing.
+  creates a fresh DJ queue for the configured station (§10.1) and activates it on the finishing device
+  (`activationKind: "play"`), broadcasting `live.updated` with full `entries[]`.
+  - Album queues are never changed: nothing is appended to them, they never become DJ queues.
+  - The new DJ queue's `createdBy` and `updatedBy` are the device that was playing.
   - Logged as "end of queue" (queue, station, device).
 - No app starts a station at queue end.
 - **Announced in the live view**: `endOfQueue {stationId, name} | null` (§7.9.3) says which station follows the live
@@ -1367,9 +1364,11 @@ queue's `now.songId` while `state` is `playing`, read when the page renders).
 - **Navigation:** Queues is in the **Library** nav group at `/queues`. While something plays (the live queue's `state` is
   `playing`), the nav shows a small green equalizer glyph; every page renders it from the live state and the Queues page
   updates it live.
-- **Queue titles and dates:** a queue's title is the item at its cursor (album name inside an album run, else the song
-  title). Dates are relative ("6 days ago"), like the apps.
-- **DJ queues** show only as the live-queue card while live, never in the list of other queues (as in `GET /queues`).
+- **Queue titles and dates:** a DJ queue is titled `"<station name> DJ"`; a playlist queue uses its playlist `name`;
+  any other queue uses the item at its cursor (album name inside an album run, else the song title). Dates are relative
+  ("6 days ago"), like the apps.
+- **DJ queues** appear in the Queues list alongside plain queues, carrying their station name so they can be resumed or
+  deleted like any other queue.
 
 **Live updates and auth:** the API does not read the web session's cookie. So the web pages have routes of their own
 that read the cookie. They use the same session check as every web page, and the same-origin check for POSTs. They call
@@ -1511,20 +1510,19 @@ decides how a queue's songs are listed.
   with `albumId: null`. There is no `runs` in `GET /live` or `live.updated`: they would add a few KB per update, carry
   no disc sections, and the apps recompute anyway.
 
-**Continue Listening (album bookmarks) is Segno's.** Segno writes album resume points itself from the holder's writes, as
-with play counts. An album counts when **every live track of it is somewhere in the queue**, in any order, other songs
-allowed in between (an album of two or more tracks); a playlist or mix with only a few of an album's songs leaves that
-album's point alone. Its **last track is the last in album order** (disc, track), wherever it sits in the queue. For such
-an album:
-- on a track change, the point moves to the album's next track in the queue, with the time heard so far;
-- on a pause or stop, the point is the current track and position;
-- an album play (§4.5) deletes it; leaving the last track without an album play keeps the point there
-  while that track has not counted as a play, and deletes it once it has; a point not written for 14 days
-  is deleted.
+**Continue Listening (album bookmarks) is Segno's.** Segno writes album resume points itself from playback, as with
+play counts. An album counts when its tracks form a **contiguous full-album run** in the queue (every visible track of a
+2+ track album, regardless of queue source: album, playlist, manual queue, or DJ); single tracks or partial albums leave
+Continue Listening alone. For such a run:
+- live playback reaching 30 s opens or updates the point at the current track and position;
+- completing a track advances the point to the next track in the run (or drops it when finishing or leaving the counted
+  last track);
+- pausing saves the current track and position;
+- an album play (§4.5) deletes it; a point not written for 14 days is deleted.
 
 Clients do not write resume points (§8). Continue Listening is the albums with a point, newest first (each Album's
 `resume`, the feed's resume items, `GET /albums?sort=recent&progress=unfinished`). Points are deleted on completion (an
-album play, or the album left after its last track counted as a play) or after 14 days, so every album with a point
+album play, or finishing/leaving the counted last track) or after 14 days, so every album with a point
 has something left to play. `resume.updated`/`resume.deleted` carry
 the changes.
 
@@ -1532,10 +1530,9 @@ the changes.
 from the queue's items, in order, through the existing playlist create. The default is the live queue. Answer `201` with
 the Playlist.
 
-**Queues have no picture and no Segno-made display name.** A queue with `playlistId` (§7.1) is shown by the apps as
-that playlist under the queue's `name`, whatever album runs it holds. Any other queue is shown by the item at
-the cursor as its title: the album name when the current item is in an album run (run rule above), else the song title;
-its `name` (a `load` may pass one) is not displayed. There is no queue mosaic or caption.
+**Queue display names.** A DJ queue (`station` set) is titled by its station name (`"<name> DJ"`). A playlist queue
+(`playlistId` set, §7.1) is titled by the queue's `name`. Any other queue is shown by the item at the cursor (the album
+name inside an album run, else the song title). There is no queue mosaic or caption.
 
 ##### Playlist pictures
 
@@ -1796,19 +1793,15 @@ missing or unknown value (new keywords may appear) shows as `radio`.
 
 **The pick.** Segno picks each album (station start and refill, §7.9.5) with the rules below, using these inputs:
 
-- `exclude`: the albums already in the queue; never picked, and their album artists are avoided.
-- The albums still to play (the current one and those after it) in the user's other DJ queues are never picked either
-  (their artists are not avoided), so no album is parked in two DJs; only the random last resort may take one, when
-  nothing else is left.
-- `skipped`: the album the user skipped (the station's last serve of it is marked skipped, which doubles its cooldown):
-  `skipAlbum`, or an album the holder left early (before its last track, fewer than half its tracks heard, whole, §7.9.5).
-  `dislike` never records one.
+- `exclude`: the albums already in the queue (and on edit-triggered refills, any album just removed by that edit); never
+  picked, and their album artists are avoided.
+- `skipped`: the album the user skipped via `skipAlbum` (the station's last serve of it is marked skipped, which doubles
+  its cooldown). `dislike` never records a skip.
 - The album's songs are appended in disc/track order, hidden tracks left out.
 - The pick is the server's: every pick is recorded as served for the user; an album counts as listened once at
   least half of its songs have plays. Station logic may change without a contract change.
-- A station never runs dry: when a station has no album left (after its filter, the user's dislikes there,
-  `exclude` and the albums still to play in the user's other DJ queues), the pick falls back to Liked; when Liked has
-  none either, a random album of the library, one still to play in another DJ queue only when nothing else is left.
+- A station never runs dry: when a station has no album left (after its filter, the user's dislikes there, and
+  `exclude`), the pick falls back to Liked; when Liked has none either, a random album of the library.
   The album is recorded on the station asked for.
 - `load {stationId}` with an unknown station → `404 not_found`; `404 nothing_to_play` only when every album of the
   library is in `exclude`.
@@ -1831,17 +1824,9 @@ DELETE /api/v1/autodj/calm/dislikes/al_01HZY3…   → 204   (undo)
   so a removed album's dislike can still be undone.
 
 **DJ queues.** A Queue carries `station` (a station id) when a station feeds it; the field is absent on a plain
-queue. Only Segno sets it, by `live/command load {stationId}`. It travels with the queue in
-`queue.created`/`queue.updated`/`live.updated`.
+queue. Only Segno sets it, by `live/command load {stationId}`. It travels with the queue in `live.updated` and
+`GET /queues`.
 
-**One queue per DJ**. Each user has at most one queue per station, the station's *DJ queue*.
-Every DJ keeps its place: choosing a DJ continues where it was, and Segno decides how, so a client shows no "Resume" of
-its own and has no resume logic; it always sends `load {stationId}`.
-
-- **First start:** without a DJ queue for the station Segno creates one with two albums (`queue.created`) and makes it
-  live. A new station gets its queue the same way.
-- **Choosing a DJ** (`load {stationId}`) switches to its queue as `switch` does (§7.9.5): same `id`, no
-  `queue.created`, items and place kept, the song playing until then settled first, the Play rule as for `switch`, the
 - Starting a station (`load {stationId}`) creates a fresh DJ queue named after the station (`station` set) with two
   albums and makes it live (choosing the station that is already live and playing keeps the live queue).
 - DJ queues appear in `GET /queues` like any other queue (`station=all` is accepted as a no-op), identifiable by

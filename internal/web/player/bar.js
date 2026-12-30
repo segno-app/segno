@@ -149,7 +149,7 @@ async function queuesMenu(e) {
   }
   const idx = (q) => q.playback?.index ?? 0
   const inRun = (q) => q.runs?.some((r) => r.count > 1 && r.start <= idx(q) && idx(q) < r.start + r.count)
-  const title = (q) => (q.playlistId ? q.name : q.now?.title && !inRun(q) ? q.now.title : q.now?.albumName || q.name)
+  const title = (q) => (q.station && q.name?.trim() ? `${q.name.trim()} DJ` : q.playlistId ? q.name : q.now?.title && !inRun(q) ? q.now.title : q.now?.albumName || q.name)
   const liveId = live()?.queue?.id
   const m = mark()
   const row = (q) => {

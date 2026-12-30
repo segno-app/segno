@@ -9,6 +9,7 @@ import (
 	"segno/internal/app"
 	"sort"
 	"strconv"
+	"strings"
 
 	"segno/internal/auth"
 	"segno/internal/catalog"
@@ -83,9 +84,6 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 	var cards []*queueCard
 	for _, q := range qs {
 		isLive := live.Queue != nil && live.Queue.ID == q.ID
-		if q.Station != "" && !isLive {
-			continue // a DJ queue shows only while it is live (as GET /queues hides it)
-		}
 		active := (*playback.ActivePlayer)(nil)
 		if isLive {
 			active = live.ActivePlayer
@@ -129,6 +127,9 @@ func (s *Pages) webQueues(w http.ResponseWriter, r *http.Request, u auth.User) {
 		}
 		c.Strip = makeStrip(ordered, q.CurrentIndex(), q.Finished)
 		c.QTitle = queueTitleFor(c.Strip)
+		if q.Station != "" && strings.TrimSpace(q.Name) != "" {
+			c.QTitle = strings.TrimSpace(q.Name) + " DJ"
+		}
 		c.Caption = queueCaption(q, active, platforms, s.Now())
 		c.List = trackList(ordered, q.CurrentIndex(), q.Finished)
 		c.DJ = q.Station != ""

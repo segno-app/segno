@@ -508,19 +508,25 @@ func (s *Service) saveLiveResume(ctx context.Context, user, device, queueID, son
 	}
 }
 
-// finishAlbumResume drops an open bookmark when a queue finishes on the counted last track of a full-album run.
-func (s *Service) finishAlbumResume(ctx context.Context, user string, r *row, at int64) {
-	if s.Cat == nil || r == nil || len(r.items) == 0 || !r.playInstanceID.Valid {
+// dropFinishedAlbumResume drops an open bookmark when playback leaves the counted last track of a contiguous
+// full-album run (either finishing the queue or advancing into another song/album).
+func (s *Service) dropFinishedAlbumResume(ctx context.Context, user, queueID, oldSong, oldPI string, oldIdx int, at int64) {
+	if s.Cat == nil || queueID == "" || oldSong == "" || oldPI == "" {
 		return
 	}
-	album, _, _, end := wholeAlbumRun(ctx, s.St.R, r.items, r.idx)
-	if album == "" || r.idx != end {
+	r, err := load(ctx, s.St.R, user, queueID)
+	if err != nil || len(r.items) == 0 {
+		return
+	}
+	idx := findSongIndex(r.items, oldSong, oldIdx)
+	album, _, _, end := wholeAlbumRun(ctx, s.St.R, r.items, idx)
+	if album == "" || idx != end {
 		return
 	}
 	var one int
 	if err := s.St.R.QueryRowContext(ctx,
 		"SELECT 1 FROM plays WHERE user_id = ? AND play_id = ? AND song_id = ?",
-		user, r.playInstanceID.String, r.currentSong()).Scan(&one); err == nil {
+		user, oldPI, oldSong).Scan(&one); err == nil {
 		s.dropResumeBefore(ctx, user, album, at)
 	}
 }
@@ -568,7 +574,9 @@ func (s *Service) updateAlbumResume(ctx context.Context, user, device, queueID, 
 		return
 	}
 	nextSong := r.items[curIdx+1]
-	shortTrack := dur > 0 && dur <= albumStartThresholdMs && r.leased() && r.holder() == device && r.idx > curIdx
+	nowMs := s.Now().UnixMilli()
+	shortTrack := dur > 0 && dur <= albumStartThresholdMs && r.leased() && r.holder() == device && r.idx > curIdx &&
+		nowMs-playedAt < 15_000 && playedAt-nowMs < 15_000
 	for i, id := range order {
 		if id == nextSong {
 			if p, err := s.putResume(ctx, user, device, album, nextSong, i, 0, playedAt, true); err == nil && p != nil && shortTrack {

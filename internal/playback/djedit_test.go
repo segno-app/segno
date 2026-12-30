@@ -165,3 +165,42 @@ func TestDJEditSkipAlbumDropsPartBefore(t *testing.T) {
 		t.Fatalf("after Skip Album: items %v cursor %d; want %s current, %s kept", after.items, after.idx, next, song)
 	}
 }
+
+func TestDJEditRefillExcludesRemovedAlbum(t *testing.T) {
+	e := newEnv(t)
+	e.withCatalog()
+	// Restrict Liked to exactly two albums (al_1, al_2); leave al_3 unrated as library fallback.
+	if _, err := e.s.St.W.Exec("INSERT INTO user_albums(user_id, album_id, rating, ud_seq) VALUES ('u_1', 'al_1', 5, 1), ('u_1', 'al_2', 5, 1)"); err != nil {
+		t.Fatal(err)
+	}
+	e.p.setOnline("phone")
+	r := e.cmd("phone", CommandInput{Action: "load", StationID: "liked", TargetHere: true}).Live.Queue
+	q := r.ID
+	cur := e.liveRowOf(q)
+	albums := e.albumsOf(cur)
+	first := albums[0]
+	var second string
+	for _, a := range albums {
+		if a != first {
+			second = a
+			break
+		}
+	}
+	if second == "" {
+		t.Fatalf("expected two distinct albums in initial DJ queue: %v", albums)
+	}
+	var drop []string
+	for i, a := range albums {
+		if a == second {
+			drop = append(drop, cur.entryIDs[i])
+		}
+	}
+	e.cmd("phone", CommandInput{Action: "edit_remove", EntryIDs: drop})
+	got := e.albumsOf(e.liveRowOf(q))
+	if contains(got, second) {
+		t.Fatalf("removed album %s was immediately re-picked by edit refill: %v", second, got)
+	}
+	if !contains(got, "al_3") {
+		t.Fatalf("expected fallback album al_3 after removing %s, got %v", second, got)
+	}
+}

@@ -142,31 +142,33 @@ func pruneStart(albums []*string, idx int) int {
 	return start
 }
 
-func (s *Service) refill(ctx context.Context, user, device, id string, prune bool) {
+func (s *Service) refill(ctx context.Context, user, device, id string, prune bool, extraExclude ...string) *Live {
 	if s.Cat == nil {
-		return
+		return nil
 	}
 	s.refillMu.Lock()
 	defer s.refillMu.Unlock()
 	r, err := load(ctx, s.St.R, user, id)
 	if err != nil {
-		return
+		return nil
 	}
 	if live, _ := liveRow(ctx, s.St.R, user); live == nil || live.id != r.id {
-		return
+		return nil
 	}
 	station := r.stationID()
 	if station == "" {
-		return
+		return nil
 	}
 	albums := albumIDs(ctx, s.St.R, r.items)
 	if !inLastAlbum(albums, r.idx) {
-		return
+		return nil
 	}
-	add, err := s.stationAlbums(ctx, user, station, distinctAlbums(albums), 1)
+	exclude := append(distinctAlbums(albums), extraExclude...)
+	add, err := s.stationAlbums(ctx, user, station, exclude, 1)
 	if err != nil || len(add) == 0 {
-		return
+		return nil
 	}
+	var view *Live
 	_ = s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := load(ctx, tx, user, id)
 		if err != nil {
@@ -188,6 +190,9 @@ func (s *Service) refill(ctx context.Context, user, device, id string, prune boo
 				}
 			}
 		}
+		if len(r.items)+len(add) > MaxItems {
+			return nil
+		}
 		next := int64(len(r.items))
 		for _, rk := range r.ranks {
 			next = max(next, rk+1)
@@ -208,10 +213,12 @@ func (s *Service) refill(ctx context.Context, user, device, id string, prune boo
 		if _, err := bumpLiveRevision(ctx, tx, user, now); err != nil {
 			return err
 		}
+		view = s.liveView(ctx, tx, user, device, r, true)
 		ev.live(user, true)
 		s.info("station refill", "queue", r.id, "station", station, "added", len(add))
 		return nil
 	})
+	return view
 }
 
 func (s *Service) djSkip(ctx context.Context, user, device string, dislike bool, in CommandInput) (*CommandResponse, int, error) {

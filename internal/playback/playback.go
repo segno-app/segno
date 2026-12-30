@@ -36,7 +36,9 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 	var trackChanged, seeked, finishedNow bool
 	var stationQueueID string
 	var finishedRow *row
-	var finishedAt int64
+	var departedQueue, departedSong, departedPI string
+	var departedIdx int
+	var departedAt int64
 	var resumeQueueID, resumeSong, resumePI string
 	var resumePos, resumeAt int64
 	var resumeCreate bool
@@ -51,6 +53,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		}
 		read := r.version
 		oldIdx := r.idx
+		oldSong := r.currentSong()
 		oldEntry := r.currentEntryID()
 		oldPI := r.playInstanceID.String
 
@@ -110,7 +113,7 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			ev.live(user, false)
 			cp := *r
 			finishedRow = &cp
-			finishedAt = now
+			departedQueue, departedSong, departedPI, departedIdx, departedAt = r.id, oldSong, oldPI, oldIdx, now
 			ack = &PlaybackAck{
 				LiveRevision: rev,
 				ItemsVersion: r.itemsVersion,
@@ -133,6 +136,9 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 			if trackChanged && r.stationID() != "" {
 				stationQueueID = r.id
 			}
+			if trackChanged && oldSong != "" && oldSong != r.currentSong() {
+				departedQueue, departedSong, departedPI, departedIdx, departedAt = r.id, oldSong, oldPI, oldIdx, now
+			}
 			resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate = r.id, r.currentSong(), r.playInstanceID.String, r.pos, now, !seeked && r.pos >= albumStartThresholdMs
 		} else {
 			if err := save(tx, r, read); err != nil {
@@ -154,8 +160,8 @@ func (s *Service) PatchPlayback(ctx context.Context, user, device string, in Pla
 		return nil, err
 	}
 	bg := context.WithoutCancel(ctx)
-	if finishedNow && finishedRow != nil {
-		s.finishAlbumResume(bg, user, finishedRow, finishedAt)
+	if departedQueue != "" {
+		s.dropFinishedAlbumResume(bg, user, departedQueue, departedSong, departedPI, departedIdx, departedAt)
 	}
 	if resumeQueueID != "" {
 		s.saveLiveResume(bg, user, device, resumeQueueID, resumeSong, resumePI, resumePos, resumeAt, resumeCreate)

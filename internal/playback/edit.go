@@ -17,6 +17,7 @@ var errMismatch = &ErrConflict{Code: "index_mismatch"}
 func (s *Service) editWith(ctx context.Context, user, device, op string, mutate editMutate) (*CommandResponse, error) {
 	res := &CommandResponse{}
 	var refillQueue string
+	var beforeAlbums []string
 	err := s.write(ctx, func(tx *sql.Tx, now int64, ev *events) error {
 		r, err := liveFor(ctx, tx, user)
 		if err != nil {
@@ -72,6 +73,7 @@ func (s *Service) editWith(ctx context.Context, user, device, op string, mutate 
 		}
 		if r.stationID() != "" && s.Cat != nil && inLastAlbum(albumIDs(ctx, tx, r.items), r.idx) {
 			refillQueue = r.id
+			beforeAlbums = distinctAlbums(albumIDs(ctx, tx, before))
 		}
 		ev.live(user, true)
 		res.Live = s.liveView(ctx, tx, user, device, r, true)
@@ -83,9 +85,8 @@ func (s *Service) editWith(ctx context.Context, user, device, op string, mutate 
 		return nil, err
 	}
 	if refillQueue != "" {
-		s.refill(context.WithoutCancel(ctx), user, device, refillQueue, false)
-		if r, lerr := load(ctx, s.St.R, user, refillQueue); lerr == nil {
-			res.Live = s.liveView(ctx, s.St.R, user, device, r, true)
+		if live := s.refill(context.WithoutCancel(ctx), user, device, refillQueue, false, beforeAlbums...); live != nil {
+			res.Live = live
 		}
 	}
 	return res, nil
