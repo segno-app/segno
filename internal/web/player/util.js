@@ -65,6 +65,7 @@ const ICONS = {
   queue: ['<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M14.5 4.5v15"/>', 's'],
   queues: ['<path d="m12 3.5 8.5 4.5L12 12.5 3.5 8zM3.5 12.2l8.5 4.5 8.5-4.5M3.5 16.2l8.5 4.5 8.5-4.5"/>', 's'],
   menu: ['<path d="M4 7h16M4 12h16M4 17h16"/>', 's'],
+  manage: ['<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor"/><circle cx="15" cy="17" r="2.2" fill="currentColor"/>', 's'],
   more: ['<circle cx="5.5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.5" cy="12" r="1.7"/>'],
   left: ['<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>', 's'],
   right: ['<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>', 's'],

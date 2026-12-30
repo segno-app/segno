@@ -33,7 +33,6 @@ type pageData struct {
 	Title, Active, User, Server, Q, Msg string
 	Bad, Admin                          bool // Admin: the signed-in user manages the library (adminOnly pages and forms)
 	Badges                              badges
-	Live                                liveNav         // whether something plays (nav glyph, the album page's playing row)
 	Halted                              []library.Issue // the managed library is missing files (top of every page)
 	D                                   any
 }
@@ -45,9 +44,6 @@ var webFuncs = template.FuncMap{
 	"starsOff": func(n int) string { return strings.Repeat("★", 5-min(max(n, 0), 5)) },
 	"dur":      fmtDur,
 	"hours":    fmtHours,
-	"hm":       fmtHM, // "42m", "1h 9m": blocks, discs, queues (ADR-14)
-	"rowCtx":   rowCtx,
-	"soloCtx":  soloCtx,
 	"initial": func(s string) string {
 		for _, r := range s {
 			return strings.ToUpper(string(r))
@@ -157,7 +153,7 @@ func (s *Pages) page(w http.ResponseWriter, r *http.Request, u auth.User, name, 
 		return
 	}
 	pd := pageData{Title: title, Active: active, User: u.Name, Admin: u.IsAdmin, Server: s.Config.ServerName, Q: r.URL.Query().Get("q"),
-		Msg: r.URL.Query().Get("msg"), Bad: r.URL.Query().Get("bad") != "", Live: s.liveNav(r, u), D: d}
+		Msg: r.URL.Query().Get("msg"), Bad: r.URL.Query().Get("bad") != "", D: d}
 	if u.IsAdmin { // the inbox, trash, problems and a halted library are the admin's to see and fix
 		pd.Badges = s.badges(r.Context())
 		pd.Halted = library.Halted(r.Context(), s.Cat.St, s.Inbox.Root.ID)
@@ -341,7 +337,7 @@ func releaseTypeLabel(t string, plural bool) string {
 	return strings.ToUpper(t[:1]) + t[1:]
 }
 
-// kindIcons are the device icons by kind (internal/devkind); live.js has the same set.
+// kindIcons are the device icons by kind (internal/devkind).
 var kindIcons = map[string]string{
 	"phone":   `<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>`,
 	"tablet":  `<rect x="4.5" y="3" width="15" height="18" rx="2"/><path d="M11 18h2"/>`,

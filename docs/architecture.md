@@ -361,18 +361,13 @@ media work.
 - Server-rendered `html/template` pages at `/` (package `internal/web`, templates in `internal/web/pages/*.html`, one
   stylesheet and one small script in `internal/web/static/`, embedded in the binary; all routes in one table,
   `web.Pages.Routes`; no SQL of its own, it reads through catalog, library and media). No JavaScript build and no SPA;
-  the player is separate (ADR-17). JavaScript only enhances: "/" for search, drag and drop upload, image viewer, confirm, copy, the live remote;
+  the player is separate (ADR-17). JavaScript only enhances: "/" for search, drag and drop upload, image viewer, confirm, copy, live scan/inbox refresh;
   every other action is a plain form or link without it.
 - Pages: Albums (landing, `/`), Artists, Artist, Album, Statistics; Overview (scan status, errors and warnings, artwork
-  status and re-fetch, tool versions and degraded modes, read-only settings), Inbox, Trash, Queues, Playlists, Devices;
-  delete confirmation and scan detail.
+  status and re-fetch, tool versions and degraded modes, read-only settings), Inbox, Trash, Devices (including the
+  per-user "After every queue" setting), Users; delete confirmation and scan detail.
 - Colors are CSS custom properties. Fonts Inter, Instrument Serif and JetBrains Mono (OFL 1.1, latin and latin-ext
   subsets, variable weights) are self-hosted in `internal/web/static`, so the page loads nothing from outside.
-- **Web queue page**: the Queues page follows the Mac app's queue display with its own sizes: strip covers 40 px with a 4 px radius, 6 px gap, a 2 px ring at a
-  2 px offset. Gold marks only the current title, and only while something plays. These pages never play audio, so the
-  current row shows the playing device's kind icon. There is no DJ divider and no "Up next" line: the DJ shows as the
-  "DJ" caption, the radio glyph on DJ queues and Dislike in DJ mode. Code: `internal/web/queueview.go`,
-  `internal/web/pages/queues.html`, `internal/web/static/live.js`.
 
 ## ADR-17 Web player
 
@@ -407,7 +402,7 @@ media work.
   day (UTC); a web session token unused for 30 days is refused and revoked. Sign
   out, `segno passwd` or a sign-in elsewhere revoke it; every web `POST` checks that `Origin` (or
   `Referer`) is the server's own origin.
-- Admin parts: the library pages, Queues, Playlists, Statistics and Devices (a user's own devices) are for every user.
+- Admin parts: the library pages, Statistics and Devices (a user's own devices and end-of-queue setting) are for every user.
   Overview, Inbox, Trash, scans, the integrity check, artwork, deleting albums, choosing tracks and the Users page are
   for admins (`adminOnly`): the menu and the pages leave them out for other users, and their routes answer `403`. The login page, and while no user exists the first-run form (BP-AUTH-04), are the unauthenticated surface (contract
   §14); both count failed attempts in the shared sign-in limit (BP-AUTH-03).

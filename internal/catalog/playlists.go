@@ -401,29 +401,6 @@ func (c *Catalog) AppendPlaylist(ctx context.Context, user, device, id string, s
 	return c.afterWrite(ctx, user, id, err)
 }
 
-// SetPlaylistCover stores an uploaded cover (BP-COV-03); the bytes live in the database (ADR-03).
-func (c *Catalog) SetPlaylistCover(ctx context.Context, user, device, id string, cv library.Cover, data []byte) (*Playlist, error) {
-	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
-		if _, err := tx.Exec("INSERT INTO uploaded_covers(id, mime, width, height, data, created_at) VALUES(?, ?, ?, ?, ?, ?) "+
-			"ON CONFLICT DO NOTHING", cv.ID, cv.MIME, cv.Width, cv.Height, data, c.Now().UnixMilli()); err != nil {
-			return err
-		}
-		_, err := tx.Exec("UPDATE playlists SET cover_id = ? WHERE id = ?", cv.ID, id)
-		return err
-	})
-	return c.afterWrite(ctx, user, id, err)
-}
-
-// ClearPlaylistCover removes the uploaded cover (admin page): the playlist falls back to its mosaic. The
-// bytes stay in uploaded_covers (another playlist may share them by content id).
-func (c *Catalog) ClearPlaylistCover(ctx context.Context, user, device, id string) (*Playlist, error) {
-	err := c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {
-		_, err := tx.Exec("UPDATE playlists SET cover_id = NULL WHERE id = ?", id)
-		return err
-	})
-	return c.afterWrite(ctx, user, id, err)
-}
-
 // DeletePlaylist is DELETE /playlists/{id}: a tombstone for the feed (BP-FEED-02).
 func (c *Catalog) DeletePlaylist(ctx context.Context, user, device, id string) error {
 	return c.writePlaylist(ctx, user, device, id, func(tx *store.Tx) error {

@@ -352,7 +352,9 @@ async function start() {
   fill(document.body, backdrop, h('header.head',
     h('div.start', h('a.logo', { href: '#/', title: 'Segno' }, h('img', { src: 'icon.svg', alt: 'Segno', width: 26, height: 26 })),
       h('button.flat.close', { title: 'Close Now Playing', 'aria-label': 'Close Now Playing', onclick: () => app.back() }, icon('down')),
-      h('nav', { 'aria-label': 'Sections' }, links)), h('label.find', icon('search', 17), field), h('div.end', away.el, h('button.flat.mainmenu', { title: 'Menu', 'aria-label': 'Menu', 'aria-haspopup': 'menu', onclick: mainMenu }, icon('menu')),
+      h('nav', { 'aria-label': 'Sections' }, links)), h('label.find', icon('search', 17), field), h('div.end', away.el,
+      h('a.flat.manage', { href: '/', title: 'Manage Library', 'aria-label': 'Manage Library' }, icon('manage'), h('span', 'Manage')),
+      h('button.flat.mainmenu', { title: 'Menu', 'aria-label': 'Menu', 'aria-haspopup': 'menu', onclick: mainMenu }, icon('menu')),
       dj.el, queuesButton(), toggleQueue)),
     h('div.shell', view), bar.el)
   showQueue()

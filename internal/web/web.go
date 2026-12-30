@@ -61,17 +61,8 @@ func (s *Pages) Routes(mux *http.ServeMux) {
 	admin("GET /scans/{id}", s.adminScan)
 	admin("POST /integrity/check", s.adminIntegrityCheck)
 	admin("POST /integrity/accept", s.adminIntegrityAccept)
-	// The apps' state: now playing, queues, playlists.
-	page("GET /live/events", s.liveEvents) // Segno Connect remote (contract §7.9.14)
-	page("POST /live/command", s.liveCommand)
-	page("POST /live/transfer", s.liveTransfer)
+	// Playback settings and devices: end-of-queue behaviour, device tokens, list, revoke (a user their own, an admin anyone's).
 	page("POST /settings/end-of-queue", s.endOfQueue)
-	page("GET /queues", s.webQueues)
-	page("POST /queues/delete", s.adminDeleteQueue)
-	page("GET /playlists", s.webPlaylists)
-	page("POST /playlists/delete", s.adminDeletePlaylist)
-	page("POST /playlists/cover", s.adminPlaylistCover)
-	// Devices: issue a token without the app's login, list, revoke (a user their own, an admin anyone's).
 	page("GET /devices", s.webDevices)
 	page("POST /devices/new", s.adminIssueToken)
 	page("POST /devices/revoke", s.adminRevokeDevice)

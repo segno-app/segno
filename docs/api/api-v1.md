@@ -33,7 +33,7 @@ to this server. There is **no OpenSubsonic compatibility, no Subsonic auth and n
 
 Subsonic/OpenSubsonic endpoints or auth; sharing queues between users; server-side playback or casting; tag editing;
 podcasts, audiobooks, lyrics, internet radio; metadata lookups other than artwork; web pages beyond administration, the
-web remote and the web player (§7.9.14); per-device transcode policy on the server (the client chooses, §6.1).
+web pages and the web player (§7.9.14); per-device transcode policy on the server (the client chooses, §6.1).
 
 ## 2. Conventions
 
@@ -743,9 +743,8 @@ Same formats and keys as §6.1, but the response is always **complete and exact*
 
 ### 6.5 Cover art
 
-- A playlist's cover is its uploaded image, else the picture Segno makes (§7.9.15). Albums and artists get external
+- A playlist's cover is any previously uploaded image, else the picture Segno makes (§7.9.15). Albums and artists get external
   artwork (below). No image → `cover: null` (never a placeholder).
-- **Playlist cover upload**: on the admin page (§7.9.14), `image/jpeg` or `image/png`, ≤ 10 MB.
 - `GET /api/v1/covers/{coverId}?size=192|472|960|1440|original` → image. Renditions are always `image/webp` (no `Accept`
   negotiation). Any other positive size is served as the next larger size in the list, a size above 1440 as 1440 (64 and
   128 → 192, 288 → 472, 600 → 960, 1024 → 1440); a size that is not a positive integer → `400`. `original` (or no
@@ -1291,8 +1290,8 @@ events. A station is started with `load {stationId}`. The apps have no end-of-qu
 
 #### 7.9.12 End of queue (Segno setting)
 
-What happens when a plain queue runs out is a per-user Segno setting, set **only in the Segno web interface**. On the
-admin page it reads "At the end of a queue: Stop / Continue with [station]".
+What happens when a plain queue runs out is a per-user Segno setting, set **only in the Segno web interface** (on the
+Devices page: "After every queue: Stop / Continue with [station]").
 - It is not part of the client API: the apps have no UI for it and don't read it. The admin page uses an internal admin
   route.
 - Values: `stop` (default) or a station id from the stations list. An unknown station is refused on the admin page.
@@ -1319,107 +1318,20 @@ playing offline). Deduplication is strictly by `(userId, playInstanceId)`, so re
 Each recorded play updates the song's and its artists' `playCount`/`lastPlayedAt`, recomputes album plays (§4.5),
 cleans up completed album resume points, and emits `userdata.updated` and `library.changed`.
 
-#### 7.9.14 Web UI: at `/`, with a Connect remote, and the web player at `/player/`
+#### 7.9.14 Web UI at `/` and the web player at `/player/`
 
-The web UI lives at `/`:
+The web management UI lives at `/`:
 - The session cookie path is `/`. The API never reads this cookie. SameSite=Strict and the same-origin
   POST check apply.
 - Unknown non-API paths get an HTML 404. `/api/…` keeps the JSON 404.
+- **End of queue on the web**: the Devices page (`/devices`) carries "After every queue" (Stop, or Continue with any
+  station) posting `end=<stop|stationId>` to `POST /settings/end-of-queue` (`303 See Other` back to `/devices`). The
+  setting is per user.
+- The web session device (`admin-web-<user id>`) is never listed in `devices` (nor on the Devices page) and never plays
+  audio.
 
-The album page highlights the playing row from the live state (the live
-queue's `now.songId` while `state` is `playing`, read when the page renders).
-
-- **The remote is a live-queue card at the top of the Queues page** (`/queues`). It shows the current song (`now`), the
-  playing device, `playTarget` and the position, with:
-  - a seek bar;
-  - previous / play-pause / next;
-  - a **device chip** that opens the **output menu**: the devices that can play, with the holder marked; picking one
-    sends `live/transfer`. On `409 no_player` the menu opens with the reason ("Nothing is playing; pick a device").
-  - **The chip and the menu's check come from one field, the lease holder**, and both are rebuilt from every
-    `live.updated`. A holder is never shown "Offline": without its push connection it is "Playing · Reconnecting…" (or
-    "Paused · …"). `devices[].online` stays "has a push connection" and does not count playback writes: it says whether
-    Segno can reach the device with a command, and a holder without a socket cannot get pause or next until it
-    reconnects.
-- **Rows**: every queue uses one list (# · title · artist · album · length), its album blocks (§7.9.15) under
-  an album header and every other item a plain row. On the live queue a whole row is a button
-  (`jump {index, songId}`) and the playing row has the shared playing-row marker. Other queues: rows are not clickable;
-  played rows are dimmed everywhere. Queue actions are icon buttons: Make live (`switch {queueId}`) and Delete; the header
-  row of a queue folds its items, and the live card's list folds under a "9 tracks · 1 h 6 min" line.
-- **Card states**: *playing* (gold kicker, eq glyph, the current row marked), *paused* (muted kicker, the current row with
-  a neutral marker), *finished* (`queue.finished`: kicker "LIVE QUEUE · <queue title> · FINISHED", the queue title (the
-  album at the cursor) as the title, "n tracks · length · finished <ago> on <device>", no seek bar or previous/next, one
-  "Play again" button (the web's `restart` form action: `jump {index: 0, positionMs: 0}`, then `play` by the Play rule),
-  the chip names only the device Play goes to, every row played and the list shut). A finished queue that continues with
-  a station never shows this: the station's DJ queue becomes live.
-- **Other queues**: a vertical list of folding cards. The header has the queue's title, a strip of album covers (one per
-  album run in queue order, the album at the cursor ringed) and "23 songs · <kind icon> device · 31 min ago" (the queue's
-  last player); a finished queue is dimmed with "9 songs · finished on <device>". The header folds the tracks open
-  (`?open=<id>` keeps one open across reloads and without JavaScript).
-- **Playlists page**: one folding card per playlist like the queue cards (picture, "16 tracks · 1 h 17 min · updated
-  Nov 22", the description clamped to one line, a Private chip), icon buttons Play (`load {playlistId}`), Picture (upload;
-  with an uploaded picture a menu: Set picture…, Remove picture) and Delete. The picture
-  is the upload, else Segno's.
-- **End of queue on the web**: the live card's fold line carries "After every queue" and a chip with the current choice
-  (Stop, or Continue with each station of `GET /autodj/stations`). Its menu ("Applies to all queues, now and later") posts
-  `end=<stop|stationId>` to `POST /settings/end-of-queue` (303 back). Without a live queue the label and chip sit under
-  the page header. The setting is per user.
-- **Navigation:** Queues is in the **Library** nav group at `/queues`. While something plays (the live queue's `state` is
-  `playing`), the nav shows a small green equalizer glyph; every page renders it from the live state and the Queues page
-  updates it live.
-- **Queue titles and dates:** a DJ queue is titled `"<station name> DJ"`; a playlist queue uses its playlist `name`;
-  any other queue uses the item at its cursor (album name inside an album run, else the song title). Dates are relative
-  ("6 days ago"), like the apps.
-- **DJ queues** appear in the Queues list alongside plain queues, carrying their station name so they can be resumed or
-  deleted like any other queue.
-
-**Live updates and auth:** the API does not read the web session's cookie. So the web pages have routes of their own
-that read the cookie. They use the same session check as every web page, and the same-origin check for POSTs. They call
-the same services as the API, as the signed-in user's web session device `admin-web-<user id>`. No token goes to the
-page.
-- `GET /live/events`: a WebSocket (the push channel for the user as their web session device). The Queues page's one
-  small JS file uses it to follow `live.updated` (the card, the rows, the glyph).
-- `POST /live/command` and `POST /live/transfer`: each route answers in two ways, chosen by the request's `Content-Type`.
-  - **JSON** (`application/json`, sent by the JS) gets the same answer as the API (`202 {outcome, …}`,
-    `409 no_player {devices}`, …).
-  - **A plain form post** (`application/x-www-form-urlencoded`, no JS) gets a **`303 See Other`** back to `/queues`. Form
-    fields mirror the JSON body: `action`, `index`, `songId`, `positionMs`, `queueId`, `commandId`; for transfer,
-    `toDeviceId`. A result needing attention goes into the redirect's query:
-    - `?output=no_player` renders the output menu's `<details>` **open**, with the message on top, exactly like the JS
-      `409 no_player` case;
-    - `?error=<code>&device=<deviceId>` shows a banner **above the live card** as a plain sentence, never the code (table
-      below). The page looks up the device name from `devices`.
-  - A form post that was `sent` to another device waits up to `resultTimeoutMs` (6 s) for that device's
-    `command.done`/`command.failed` before it redirects, because without JS the page cannot get the result later. A
-    failure becomes `?error=no_answer` or `?error=<reason>`. A JSON request does not wait.
-  - Without JS the page shows the state as of its render (reload to refresh). The no-JS seek is a position input and a
-    "Go" button under the seek bar, inside `<noscript>`.
-
-  | `error` code | When | Sentence shown |
-  |---|---|---|
-  | `no_answer` | the target sent no result within `resultTimeoutMs` (6 s) | "{device} didn't respond. Try again or pick another device." |
-  | `song_unavailable` | the target couldn't play the song (`command.failed`) | "{device} couldn't play that song. Try another one." |
-  | `cannot_play` | the target couldn't start playback (`command.failed`, §7.9.9) | "{device} couldn't start playback." |
-  | `device_offline` | `transfer` to a device without a connection | "{device} is offline. Pick another device." |
-  | `index_mismatch` | the queue changed under "Play from here" | "The queue changed in the meantime. Try again." |
-  | `end_of_queue` | `next` at the last item (repeat off; the API's `400`) | "That's the end of the queue." |
-  | `empty_queue` | `play` on an empty live queue | "The queue is empty. Play something first." |
-  | `not_found` | the queue for "Make live" no longer exists | "That queue no longer exists." |
-  | any other | anything else (`invalid_request`, …) | "That didn't work. Try again." |
-
-  `{device}` is the target's name, or "The device" when it is not known.
-- The web session device (`admin-web-<user id>`) is never listed in `devices` (nor on the Devices page), and its socket
-  is not presence for the output menu.
-
-**The web pages at `/` never play audio, so the web session is never a play target or a lease holder.** A `play` from a
-device that cannot play (a web session, or any device with `canPlay: false`) never gets `play_here`.
-- It goes to the last player when that device is online, **even after the resume window**.
-- If the last player is offline, cannot play any more or none has played yet, the answer is `409 no_player {devices}`,
-  and the web shows the output menu (`transfer` to an online device).
-- `load`/`switch` from the web follow the same rule.
-
-This keeps "here" meaningful only on devices that can play.
-
-**The web player** at `/player/` is a client of this API like the apps, not a part of the remote. Each browser is a
+**The web player** at `/player/` is a client of this API like the apps, linked from the sidebar of `/` and with a Manage
+link back to `/` in its top bar (and menu). Each browser is a
 device of its own (`web-<hex>`, `kind: web`, `platform: web`, `app: segno-web`, `player=1`), so it is in `devices[]` with
 `canPlay: true`, takes transfers and routed commands, holds leases and writes its playback like any player.
 - **Sign-in:** the page gives a browser with a web session its device and the cookie of §2.1. One sign-in
@@ -1606,7 +1518,7 @@ lists. The apps just show the playlist's `cover`. DJ queues never get a picture.
 | `activePlayer` online, playing | keeps `activePlayer` (`200 { live }`) | clears `activePlayer`, pauses (`200 { live }`) | forwards `queue.control` (`202`) | updates live queue, keeps `activePlayer` (`200 { live }`) |
 | Paused / stopped (`activePlayer == null`), playable caller | caller becomes `activePlayer` (`200 { live }`) | stays paused (`200 { live }`) | Segno updates queue (`200 { live }`) | updates live queue, caller becomes `activePlayer` (`200 { live }`) |
 | `targetHere: true` on playable caller | caller becomes `activePlayer` (`200 { live }`) | — | — | updates live queue, caller becomes `activePlayer` (`200 { live }`) |
-| Non-player caller (`canPlay: false`, e.g. web remote) | activates last online playable device (`200 { live }`) or `409 no_player` | clears `activePlayer`, pauses (`200 { live }`) | `202` to `activePlayer`, else Segno updates (`200`) | activates last online playable device (`200 { live }`) or `409 no_player` |
+| Non-player caller (`canPlay: false`, e.g. script) | activates last online playable device (`200 { live }`) or `409 no_player` | clears `activePlayer`, pauses (`200 { live }`) | `202` to `activePlayer`, else Segno updates (`200`) | activates last online playable device (`200 { live }`) or `409 no_player` |
 
 #### 7.9.17 Device info on every request
 

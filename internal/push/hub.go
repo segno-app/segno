@@ -9,7 +9,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -23,7 +22,6 @@ const (
 	keepEvents    = 1000
 	keepFor       = 10 * time.Minute
 	maxPerUser    = 10
-	maxShared     = 4               // connections of one shared device (web tabs)
 	sendBuffer    = keepEvents + 16 // a full replay plus hello and resync fits
 	writeTimeout  = 10 * time.Second
 	closeReplaced = websocket.StatusCode(4001)
@@ -53,8 +51,7 @@ func (e *event) for_(user, device string) bool {
 
 type conn struct {
 	user, device string
-	key          string // h.conns key: the device, or device#n for a shared device (the web page's tabs)
-	id           int64  // connection id, for the log
+	id           int64 // connection id, for the log
 	ws           *websocket.Conn
 	send         chan []byte
 	done         chan struct{}
@@ -85,7 +82,6 @@ type Hub struct {
 	conns map[string]*conn
 	down  bool
 
-	shared  int64 // counter for ServeShared keys
 	connSeq int64 // connection ids for the log
 
 	// Describe gives a device's name and client ("segno-macos/2.4.0 laptop") for the log (set by the playback
@@ -193,27 +189,15 @@ func (h *Hub) Online(device string) bool {
 	return h.conns[device] != nil
 }
 
-// ServeShared is Serve for a device that may have several connections at once (the web session: one per tab,
-// contract §7.9.14). Its connections never replace each other and do not count as its presence.
-func (h *Hub) ServeShared(w http.ResponseWriter, r *http.Request, user, device string) {
-	h.mu.Lock()
-	h.shared++
-	key := device + "#" + strconv.FormatInt(h.shared, 10)
-	h.mu.Unlock()
-	h.serve(w, r, user, device, key)
-}
-
 // Disconnect closes device's connection (logout, a new login, device revoke): the device is gone at once (§7.9.7),
 // not only once the client has answered the close.
 func (h *Hub) Disconnect(device string) {
 	h.mu.Lock()
 	user := ""
-	for k, c := range h.conns {
-		if c.device == device {
-			c.close(websocket.StatusPolicyViolation, "signed out")
-			delete(h.conns, k)
-			user = c.user
-		}
+	if c := h.conns[device]; c != nil {
+		c.close(websocket.StatusPolicyViolation, "signed out")
+		delete(h.conns, device)
+		user = c.user
 	}
 	h.mu.Unlock()
 	if user != "" {
@@ -246,10 +230,6 @@ func (h *Hub) Shutdown(reason string) {
 // Serve is GET /api/v1/events for an authenticated user and device: it upgrades to WebSocket, sends hello (and
 // resync or the missed events when since is given) and then the live events until the connection ends.
 func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, user, device string) {
-	h.serve(w, r, user, device, device)
-}
-
-func (h *Hub) serve(w http.ResponseWriter, r *http.Request, user, device, key string) {
 	var since int64 = -1
 	if v := r.URL.Query().Get("since"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
@@ -267,14 +247,14 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, user, device, key st
 	h.connSeq++
 	id := h.connSeq
 	h.mu.Unlock()
-	c := &conn{user: user, device: device, key: key, id: id, ws: ws, send: make(chan []byte, sendBuffer), done: make(chan struct{})}
+	c := &conn{user: user, device: device, id: id, ws: ws, send: make(chan []byte, sendBuffer), done: make(chan struct{})}
 	if !h.register(c, since) {
 		ws.Close(websocket.StatusTryAgainLater, "too many connections")
 		h.logConn("socket refused", c, "reason", "too many connections")
 		return
 	}
 	opened := time.Now()
-	h.logConn("socket open", c, "since", since, "shared", key != device)
+	h.logConn("socket open", c, "since", since)
 	h.notifyPresence(user, device, true, false)
 	peer, failed := h.write(r.Context(), c)
 	var ce websocket.CloseError
@@ -333,37 +313,21 @@ func (h *Hub) register(c *conn, since int64) bool {
 	if h.down {
 		return false
 	}
-	shared := c.key != c.device
-	// maxPerUser counts the user's other devices (one connection each, key == device); shared connections (web tabs)
-	// never count, so tabs cannot lock a phone out, and a tab is limited by maxShared instead, not by this.
+	// maxPerUser counts the user's other devices (one connection each).
 	n := 0
 	for _, o := range h.conns {
-		if !shared && o.user == c.user && o.device != c.device && o.key == o.device {
+		if o.user == c.user && o.device != c.device {
 			n++
 		}
 	}
 	if n >= maxPerUser {
 		return false
 	}
-	if old := h.conns[c.key]; old != nil {
+	if old := h.conns[c.device]; old != nil {
 		old.close(closeReplaced, "replaced")
 	}
-	if shared {
-		// At most maxShared connections per shared device: the oldest ones go, as when another tab takes over (4001).
-		var mine []*conn
-		for _, o := range h.conns {
-			if o.device == c.device && o.key != o.device {
-				mine = append(mine, o)
-			}
-		}
-		sort.Slice(mine, func(i, j int) bool { return mine[i].id < mine[j].id })
-		for i := 0; i+maxShared <= len(mine); i++ {
-			mine[i].close(closeReplaced, "replaced")
-			delete(h.conns, mine[i].key) // gone now, not when its writer notices
-		}
-	}
-	h.conns[c.key] = c
-	if h.grace != nil && !shared {
+	h.conns[c.device] = c
+	if h.grace != nil {
 		h.grace(c.device, false)
 	}
 	now := h.Now()
@@ -417,9 +381,9 @@ func (h *Hub) register(c *conn, since int64) bool {
 func (h *Hub) unregister(c *conn, quit bool) (code websocket.StatusCode, reason string, removed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if removed = h.conns[c.key] == c; removed {
-		delete(h.conns, c.key)
-		if h.grace != nil && !quit && c.key == c.device {
+	if removed = h.conns[c.device] == c; removed {
+		delete(h.conns, c.device)
+		if h.grace != nil && !quit {
 			h.grace(c.device, true)
 		}
 	}

@@ -146,7 +146,7 @@ func (s *Server) common(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if r.Body != nil {
 			limit := int64(BodyBytes)
-			if r.Method == http.MethodPost && (r.URL.Path == "/artwork/upload" || r.URL.Path == "/playlists/cover") {
+			if r.Method == http.MethodPost && r.URL.Path == "/artwork/upload" {
 				limit = app.CoverUploadBytes + 1<<20 // an image of up to 10 MB plus the form fields
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)

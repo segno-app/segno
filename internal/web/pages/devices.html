@@ -36,4 +36,10 @@
 </tbody></table></div>
 <p class="note">Last used first. Revoke deletes the device and its token; the app is signed out at its next request. A signed-out device keeps its row until you remove it.</p>
 </section>
+<section class="stack" aria-labelledby="eoq"><div class="secthead"><h2 id="eoq">After every queue</h2><span>for {{.User}} across every device</span></div>
+<div class="box"><form class="devform" method="post" action="/settings/end-of-queue">
+<label for="end-select" class="name">When a plain queue finishes <select id="end-select" name="end"><option value="stop"{{if eq .D.EndStation ""}} selected{{end}}>Stop</option>{{range .D.Stations}}<option value="{{.ID}}"{{if eq $.D.EndStation .ID}} selected{{end}}>Continue with {{.Name}}</option>{{end}}</select></label>
+<button class="btn primary" type="submit">Save</button></form>
+<p class="note">Applies whenever a plain queue finishes with repeat off: Segno either stops or starts a fresh DJ queue for the chosen station.</p>
+</div></section>
 </div>{{template "bottom" .}}

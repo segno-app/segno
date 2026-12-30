@@ -44,7 +44,7 @@ func TestBackRedirectStaysLocal(t *testing.T) {
 			t.Errorf("back %q went to %q", back, loc)
 		}
 	}
-	for _, back := range []string{"/devices", "/albums/al_1?open=3", "/queues#q1"} {
+	for _, back := range []string{"/devices", "/albums/al_1?open=3", "/stats#top"} {
 		if loc := post(back); !strings.HasPrefix(loc, strings.SplitN(strings.SplitN(back, "#", 2)[0], "?", 2)[0]) {
 			t.Errorf("back %q went to %q", back, loc)
 		}

@@ -55,9 +55,10 @@ button:disabled { color: var(--off); cursor: default; }
 .head { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(150px, 240px) minmax(max-content, 1fr); align-items: center; gap: 12px; padding: 8px 12px; }
 .head .start, .head .end, .head nav { display: flex; align-items: center; gap: 6px; }
 .head .end { justify-content: flex-end; }
-.close, .head .tools, .full .logo, .full .head nav, .full .mainmenu { display: none; }
+.close, .head .tools, .full .logo, .full .head nav, .full .manage, .full .mainmenu { display: none; }
 .full .close, .full .head .tools { display: flex; }
 .head .tools { margin-right: 10px; }
+.manage { padding: 0 10px; font-weight: 600; color: var(--ink2); }
 .dj span { max-width: 100px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .dj:has(span) { padding: 0 10px; }
 .logo { display: flex; padding: 4px; }
@@ -438,7 +439,7 @@ button:disabled { color: var(--off); cursor: default; }
   .bar .transport { gap: 0; }
   .bar .tools { display: none; }
 }
-@media (width < 780px) { .dj span { display: none; } .dj:has(span) { padding: 0; } }
+@media (width < 780px) { .dj span, .manage span { display: none; } .dj:has(span), .manage { padding: 0; } }
 /* Movement between pages (motion.js): the page fades, a cover both pages show travels. Only what changes takes part; a
    click goes through to the new page. A cover moves as a spring does; the old page is gone before the new one comes, so
    that they never lie on each other under it. */

@@ -4,26 +4,20 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"errors"
 	"image/color"
 	"io"
-	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
-	"segno/internal/config"
-
 	"segno/internal/catalog"
-	"segno/internal/devkind"
+	"segno/internal/config"
 	"segno/internal/media"
-	"segno/internal/playback"
 	"segno/internal/synthlib"
 )
 
@@ -64,6 +58,7 @@ func TestLibraryPagesAndDownload(t *testing.T) {
 		"/albums/" + albumID:   "Download zip",
 		"/inbox":               "Nothing waiting",
 		"/trash":               "The trash is empty",
+		"/devices":             "After every queue",
 		"/static/segno.css":    "--accent",
 	} {
 		code, body := c.get(path)
@@ -74,86 +69,11 @@ func TestLibraryPagesAndDownload(t *testing.T) {
 			t.Errorf("%s: page cut short (template error)", path)
 		}
 	}
-	// Queues and playlists show and can be deleted.
-	ctx := context.Background()
-	var uid string
-	e.st.R.QueryRow("SELECT id FROM users LIMIT 1").Scan(&uid)
-	songs := e.songIDs("Double")
-	plName, qName := "Road trip", "Kitchen"
-	pl, err := e.srv.Cat.CreatePlaylist(ctx, uid, devkind.WebDeviceOf(uid), catalog.PlaylistInput{Name: &plName, SongIDs: &songs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Only Segno makes queues (Segno Connect): a load from the web, which cannot play (409 no_player), still makes it.
-	if _, _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "load", SongIDs: &songs, Name: &qName}); err != nil {
-		var ec *playback.ErrCode
-		if !errors.As(err, &ec) || ec.Code != "no_player" {
-			t.Fatal(err)
+	// Retired admin pages are gone (404).
+	for _, path := range []string{"/queues", "/playlists"} {
+		if code, _ := c.get(path); code != http.StatusNotFound {
+			t.Errorf("retired %s: %d, want 404", path, code)
 		}
-	}
-	live, err := e.srv.Play.Live(ctx, uid, devkind.WebDeviceOf(uid))
-	if err != nil || live.Queue == nil {
-		t.Fatal(err)
-	}
-	q := live.Queue
-	for path, want := range map[string]string{"/playlists?show=" + pl.ID: "Road trip", "/queues?show=" + q.ID: "Double"} {
-		if code, body := c.get(path); code != 200 || !strings.Contains(body, want) || !strings.Contains(body, "</html>") {
-			t.Errorf("%s: %d, want %q\n%s", path, code, want, body[max(0, len(body)-1500):])
-		}
-	}
-	// Once another queue is live, its items are the same list with a neutral cursor, not clickable.
-	if _, _, err := e.srv.Play.Command(ctx, uid, devkind.WebDeviceOf(uid), playback.CommandInput{Action: "new"}); err != nil {
-		t.Fatal(err)
-	}
-	// Playlists page: one folding card per playlist, icon buttons, no mosaics.
-	if _, body := c.get("/playlists?show=" + pl.ID); !strings.Contains(body, `<details class="box qcard" data-show="`+pl.ID+`" open>`) ||
-		!strings.Contains(body, `class="pltile"`) || !strings.Contains(body, `title="Play (make live)"`) || !strings.Contains(body, `title="Set picture"`) ||
-		strings.Contains(body, "mosaic") || strings.Contains(body, ">Tracks<") {
-		t.Errorf("playlists page:\n%s", body)
-	}
-	// Other queues: folding cards with an album strip; ?open=<id> opens one.
-	// The queue display (ADR-14): one strip cover per album run (no ring with one run), the caption, the current row only.
-	if _, body := c.get("/queues?open=" + q.ID); !strings.Contains(body, `<div class="trow static solo cur"`) ||
-		strings.Contains(body, `<button class="trow`) || !strings.Contains(body, `title="Make live"`) ||
-		!strings.Contains(body, `<details class="box qcard" data-open="`+q.ID+`" open>`) || !strings.Contains(body, `class="qs-al resume"`) ||
-		!strings.Contains(body, `class="qs-cap">2 songs · Web page · just now`) || strings.Contains(body, "played") {
-		t.Errorf("other queue's items:\n%s", body)
-	}
-	// Set and remove a picture (REQ-PL-01 exception): version bump and feed upsert each time.
-	var form bytes.Buffer
-	mw := multipart.NewWriter(&form)
-	mw.WriteField("id", pl.ID)
-	fw, _ := mw.CreateFormFile("image", "p.png")
-	fw.Write(squarePNG(t, 60, color.RGBA{200, 10, 10, 255}))
-	mw.Close()
-	req, _ := http.NewRequest("POST", srv.URL+"/playlists/cover", &form)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("Origin", srv.URL)
-	if res, err := c.Do(req); err != nil || !strings.Contains(res.Header.Get("Location"), "Picture+set") {
-		t.Fatalf("set picture: %v %v", err, res.Header.Get("Location"))
-	}
-	got, _, _ := e.srv.Cat.Playlist(ctx, uid, pl.ID, false)
-	if got.Cover == nil || got.Version != pl.Version+1 {
-		t.Fatalf("after set: cover %v version %d", got.Cover, got.Version)
-	}
-	if _, page := c.get("/playlists"); !strings.Contains(page, "Remove picture") {
-		t.Error("no Remove picture button")
-	}
-	if res := c.post("/playlists/cover", url.Values{"id": {pl.ID}, "remove": {"1"}}); !strings.Contains(res.Header.Get("Location"), "removed") {
-		t.Fatalf("remove picture: %s", res.Header.Get("Location"))
-	}
-	got, _, _ = e.srv.Cat.Playlist(ctx, uid, pl.ID, false)
-	if got.Cover != nil || got.Version != pl.Version+2 {
-		t.Fatalf("after remove: cover %v version %d", got.Cover, got.Version)
-	}
-	pl = got
-	c.post("/playlists/delete", url.Values{"id": {pl.ID}, "version": {strconv.FormatInt(pl.Version, 10)}})
-	c.post("/queues/delete", url.Values{"id": {q.ID}, "version": {strconv.FormatInt(q.Version, 10)}})
-	if _, body := c.get("/playlists"); strings.Contains(body, "Road trip") {
-		t.Error("playlist not deleted")
-	}
-	if _, body := c.get("/queues"); strings.Contains(body, "Kitchen") {
-		t.Error("queue not deleted")
 	}
 
 	// The inbox, the trash and the delete flow.
@@ -294,7 +214,7 @@ func TestFavicon(t *testing.T) {
 	defer srv.Close()
 	_, overview := adminClient(t, srv).get("/overview")
 	for name, body := range map[string]string{"login": login.Body.String(), "overview": overview} {
-		if !strings.Contains(body, `<link rel="icon" href="/static/segno.svg"`) {
+		if !strings.Contains(body, `<link rel="icon" href="/static/segno.svg`) {
 			t.Errorf("%s page has no icon link", name)
 		}
 	}
@@ -315,5 +235,36 @@ func TestOverviewBuiltinProvider(t *testing.T) {
 	if _, body := adminClient(t, srv).get("/overview"); !strings.Contains(body, ">Built in</span>") ||
 		!strings.Contains(body, "<small class=\"muted\">https://tracker.example") { // status and details on two lines
 		t.Errorf("with key: overview does not show the tracker")
+	}
+}
+
+func TestWebEndOfQueueSetting(t *testing.T) {
+	e := newAPI(t)
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	web := adminClient(t, srv)
+	var uid string
+	e.st.R.QueryRow("SELECT id FROM users LIMIT 1").Scan(&uid)
+	mode := func() string {
+		m, st := e.play.EndOfQueue(t.Context(), uid)
+		return m + ":" + st
+	}
+	if m := mode(); m != "stop:" {
+		t.Fatalf("default %s", m)
+	}
+	l := web.post("/settings/end-of-queue", url.Values{"end": {"nonsense"}}).Header.Get("Location")
+	if !strings.HasPrefix(l, "/devices?") || !strings.Contains(l, "bad=1") || !strings.Contains(l, "Not+saved") || mode() != "stop:" {
+		t.Fatalf("unknown station: %s, mode %s", l, mode())
+	}
+	l = web.post("/settings/end-of-queue", url.Values{"end": {"calm"}}).Header.Get("Location")
+	if !strings.HasPrefix(l, "/devices?") || mode() != "station:calm" {
+		t.Fatalf("station: %s %s", l, mode())
+	}
+	if code, body := web.get("/devices"); code != 200 || !strings.Contains(body, `<option value="calm" selected>`) {
+		t.Fatalf("devices page did not show selected station: %d", code)
+	}
+	l = web.post("/settings/end-of-queue", url.Values{"end": {"stop"}}).Header.Get("Location")
+	if !strings.HasPrefix(l, "/devices?") || mode() != "stop:" || !strings.Contains(l, "Saved") {
+		t.Fatalf("stop: %s %s", l, mode())
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"segno/internal/auth"
 	"segno/internal/devkind"
+	"segno/internal/playback"
 )
 
 // Devices: an admin issues a device token for a user without the app's login (for an app build that
@@ -92,8 +93,13 @@ func (s *Pages) devicesPage(w http.ResponseWriter, r *http.Request, u auth.User,
 			admins = append(admins, x.Name)
 		}
 	}
+	mode, station := s.Play.EndOfQueue(ctx, u.ID)
+	if mode == "stop" {
+		station = ""
+	}
 	s.page(w, r, u, "devices", "Devices", "devices", map[string]any{"Items": items, "Users": users, "UserCount": len(users2),
-		"SignedIn": signedIn, "Admins": strings.Join(admins, ", "), "Issued": issued})
+		"SignedIn": signedIn, "Admins": strings.Join(admins, ", "), "Issued": issued,
+		"Stations": playback.Stations, "EndStation": station})
 }
 
 func (s *Pages) adminIssueToken(w http.ResponseWriter, r *http.Request, u auth.User) {
@@ -169,4 +175,28 @@ func (s *Pages) adminRenameDevice(w http.ResponseWriter, r *http.Request, u auth
 		}
 	}
 	s.back(w, r, "/devices", "Label set to “"+name+"”.", false)
+}
+
+// endOfQueue is POST /settings/end-of-queue: "After every queue: Stop / Continue with [station]" (contract §7.9.12).
+func (s *Pages) endOfQueue(w http.ResponseWriter, r *http.Request, u auth.User) {
+	mode, station := "stop", ""
+	if v := r.PostFormValue("end"); v != "" && v != "stop" {
+		mode, station = "station", v
+	}
+	msg, bad := "Saved: after every queue Segno stops.", false
+	if mode == "station" {
+		msg = "Saved: after every queue Segno continues with the station."
+	}
+	if err := s.Play.SetEndOfQueue(r.Context(), u.ID, mode, station); err != nil {
+		msg, bad = "Not saved: "+err.Error(), true
+	}
+	s.back(w, r, "/devices", msg, bad)
+}
+
+// appLabel is the app as the device names it (Segno-Device appName, §7.9.17), else its id.
+func appLabel(appName, app string) string {
+	if appName != "" {
+		return appName
+	}
+	return app
 }

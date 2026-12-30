@@ -2,14 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{if .Title}}{{.Title}} · {{end}}Segno</title>
 <link rel="stylesheet" href="{{asset "segno.css"}}">
-<link rel="icon" href="/static/segno.svg" type="image/svg+xml">
+<link rel="icon" href="{{asset "segno.svg"}}" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
-<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
 </head><body>
 <div class="shell">
 <div class="side"><nav aria-label="Main">
 <div class="brand">
-<svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16.5 6.2c-1.6-1.7-6.4-2-7.4.9-1.2 3.4 7.4 3.4 6.4 7.2-.9 3.1-5.8 3.1-7.5 1.1" stroke="#ECEAE6" stroke-width="1.7" stroke-linecap="round"/><path d="M6 19.5 18 4.5" stroke="#ECEAE6" stroke-width="1.4" stroke-linecap="round"/><circle cx="7.2" cy="9" r="1.4" fill="#E0A458"/><circle cx="16.8" cy="15" r="1.4" fill="#E0A458"/></svg>
+<img src="{{asset "segno.svg"}}" width="26" height="26" alt="" aria-hidden="true">
 <b>segno</b>{{if ne .Server "Segno"}}<small>{{.Server}}</small>{{end}}
 </div>
 <form class="search" method="get" action="/" role="search">
@@ -22,7 +22,6 @@
 <a href="/player/"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor"/></svg>Player</a>
 <a href="/" {{if eq .Active "albums"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/></svg>Albums</a>
 <a href="/artists" {{if eq .Active "artists"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.6-3.6 3.8-5.5 7.5-5.5s6.9 1.9 7.5 5.5"/></svg>Artists</a>
-<a href="/queues" {{if eq .Active "queues"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h9"/><path d="m16 16 4 2-4 2z" fill="currentColor"/></svg><span class="grow">Queues</span><span class="navplay" id="navplay" {{if not .Live.Playing}}hidden{{end}} role="img" aria-label="Playing now" title="Playing on {{.Live.Device}}">{{template "eq"}}</span></a>
 <a href="/stats" {{if eq .Active "stats"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 20v-8M12 20V4M19 20v-5"/></svg>Statistics</a>
 </div>
 <div class="navgroup"><h2>MANAGE</h2>
@@ -31,7 +30,6 @@
 <a href="/trash" {{if eq .Active "trash"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg><span class="grow">Trash</span>{{if .Badges.Trash}}<span class="badge">{{.Badges.Trash}}</span>{{end}}</a>
 <a href="/users" {{if eq .Active "users"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-3.2 3.2-5 6.5-5s6 1.8 6.5 5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.5 15.3c1.7.7 2.8 2.3 3 4.7"/></svg>Users</a>{{end}}
 <a href="/devices" {{if eq .Active "devices"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg><span class="grow">Devices</span></a>
-<a href="/playlists" {{if eq .Active "playlists"}}aria-current="page"{{end}}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 6h11M4 11h11M4 16h7"/><circle cx="17.5" cy="17" r="2.5"/><path d="M20 17V7l2-1"/></svg>Playlists</a>
 </div></div>
 <div class="who"><span class="av" aria-hidden="true">{{initial .User}}</span><div><span>{{.User}}</span>{{if .Admin}}<small>Admin</small>{{end}}</div>
 <form method="post" action="/logout"><button class="linkbtn">Sign out</button></form></div>
@@ -47,18 +45,7 @@
 {{define "bottom"}}</main></div>
 <dialog id="viewer" aria-label="Image"><img alt=""></dialog>
 <script src="{{asset "segno.js"}}" defer></script>
-{{if eq .Active "queues"}}<script src="{{asset "live.js"}}" defer></script>{{end}}
 </body></html>{{end}}
-
-{{/* The shared track-row columns: title · artist · album · length, each ellipsized with the full text
-as a tooltip; below 480 px the artist moves under the title (.ta). The caller adds the # cell. */}}
-{{define "lcols"}}<span class="tt" title="{{.Title}}"><span class="t1">{{.Title}}</span><small class="ta">{{.ArtistName}}</small></span><span class="ar" title="{{.ArtistName}}">{{.ArtistName}}</span><span class="al" title="{{.AlbumName}}">{{.AlbumName}}</span><span class="len">{{dur .DurationMs}}</span>{{end}}
-{{define "check"}}<svg class="check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>{{end}}
-{{define "chev"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>{{end}}
-{{define "playicon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>{{end}}
-{{define "trashicon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg>{{end}}
-{{define "picicon"}}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m20.5 16-4.5-4.5-7.5 8"/></svg>{{end}}
-{{define "eq"}}<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="5" width="2" height="6" rx="1" fill="currentColor"/><rect x="5" y="2" width="2" height="9" rx="1" fill="currentColor"/><rect x="9" y="6" width="2" height="5" rx="1" fill="currentColor"/></svg>{{end}}
 
 {{define "msg"}}{{if .Msg}}<p class="banner {{if .Bad}}bad{{else}}ok{{end}}" role="status">{{.Msg}}</p>{{end}}{{end}}
 

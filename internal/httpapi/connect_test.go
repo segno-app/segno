@@ -7,12 +7,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/coder/websocket"
 
 	"segno/internal/auth"
 )
@@ -288,44 +285,11 @@ func TestWebConnectRemote(t *testing.T) {
 	if code, _ := c.get("/admin"); code != 404 {
 		t.Fatalf("/admin still served: %d", code)
 	}
-	e.command(`{"action":"load","albumId":"`+e.albumID("First")+`"}`, 200)
-	e.command(`{"action":"pause"}`, 200)
-	res := c.post("/live/command", url.Values{"action": {"play"}})
-	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/queues?output=no_player" {
-		t.Fatalf("form play: %d %s", res.StatusCode, res.Header.Get("Location"))
+	if code, _ := c.get("/queues"); code != 404 {
+		t.Fatalf("/queues still served: %d", code)
 	}
-	req, _ := http.NewRequest("POST", srv.URL+"/live/command", strings.NewReader(`{"action":"play"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", srv.URL)
-	jr, err := c.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var problem struct {
-		Code    string
-		Devices []any
-	}
-	json.NewDecoder(jr.Body).Decode(&problem)
-	jr.Body.Close()
-	if jr.StatusCode != 409 || problem.Code != "no_player" || problem.Devices == nil {
-		t.Fatalf("JSON play: %d %+v", jr.StatusCode, problem)
-	}
-	if res := c.post("/live/command", url.Values{"action": {"next"}}); res.Header.Get("Location") != "/queues" {
-		t.Fatalf("form next: %s", res.Header.Get("Location"))
-	}
-	if res := c.post("/live/command", url.Values{"action": {"next"}}); res.Header.Get("Location") != "/queues?error=end_of_queue" {
-		t.Fatalf("form next at the end: %s", res.Header.Get("Location"))
-	}
-	code, body := c.get("/queues?output=no_player")
-	if code != 200 || !strings.Contains(body, `id="live"`) || !strings.Contains(body, "No player is online.") ||
-		!strings.Contains(body, `class="trow solo cur"`) || !strings.Contains(body, "<details class=\"output\" id=\"output\" open") {
-		t.Fatalf("queues page: %d\n%s", code, body)
-	}
-	if _, body := c.get("/queues?error=end_of_queue"); !strings.Contains(body, "the end of the queue.") || strings.Contains(body, "end_of_queue") {
-		t.Fatal("no error sentence")
-	}
-	if res := c.post("/settings/end-of-queue", url.Values{"end": {"liked"}}); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("setting: %d", res.StatusCode)
+	if res := c.post("/settings/end-of-queue", url.Values{"end": {"liked"}}); res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), "/devices?") {
+		t.Fatalf("setting: %d %s", res.StatusCode, res.Header.Get("Location"))
 	}
 	var uid string
 	e.st.R.QueryRow("SELECT id FROM users LIMIT 1").Scan(&uid)
@@ -383,22 +347,6 @@ func TestDeviceNames(t *testing.T) {
 	}
 }
 
-func TestWebHolderWithoutSocket(t *testing.T) {
-	e := newAPI(t)
-	srv := httptest.NewServer(e.h)
-	defer srv.Close()
-	ids, _ := json.Marshal(e.someSongs(2))
-	phone := e.device(srv.URL, "44444444-0000-4000-8000-000000000004", "Pixel")
-	phone.call("GET", "/api/v1/me", "", "Segno-Device", "installId=i4; name=Pixel; platform=android; app=segno-android; appVersion=1; player=1")
-	phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(ids)+`,"targetHere":true}`)
-	c := adminClient(t, srv)
-	_, body := c.get("/queues")
-	row := regexp.MustCompile(`<button class="orow holder"[^>]*>.*?</button>`).FindString(body)
-	if !strings.Contains(body, `<summary class="chip playing"`) || !strings.Contains(row, "Playing · Reconnecting…") || strings.Contains(row, "disabled") {
-		t.Fatalf("holder without a socket:\n%s", row)
-	}
-}
-
 func TestPresenceThroughHandover(t *testing.T) {
 	e := newAPI(t)
 	srv := httptest.NewServer(e.h)
@@ -428,58 +376,9 @@ func TestPresenceThroughHandover(t *testing.T) {
 	phone.must(200, "POST", "/api/v1/live/command", `{"action":"transfer","toDeviceId":"`+phone.id+`"}`, hdr("Galaxy", "android")...)
 	online("after phone self-transfer")
 
-	c := adminClient(t, srv)
-	u, _ := url.Parse(srv.URL + "/")
-	ws, _, err := websocket.Dial(context.Background(), "ws://"+u.Host+"/live/events",
-		&websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {c.Jar.Cookies(u)[0].String()}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ws.Close(websocket.StatusNormalClosure, "")
-	time.Sleep(50 * time.Millisecond)
-	online("after a web tab came and went")
-
 	mac.must(200, "POST", "/api/v1/live/command", `{"action":"transfer","toDeviceId":"`+mac.id+`"}`, hdr("Mac", "macos")...)
 	online("after Mac self-transfer")
 	pev.nextWhere("live.updated", func(m map[string]any) bool { return holderOf(m) == mac.id })
-}
-
-func TestWebFinishedLiveQueue(t *testing.T) {
-	e := newAPI(t)
-	srv := httptest.NewServer(e.h)
-	defer srv.Close()
-	ids, _ := json.Marshal(e.someSongs(2))
-	phone := e.device(srv.URL, "77777777-0000-4000-8000-000000000007", "Pixel")
-	phone.must(200, "GET", "/api/v1/me", "", "Segno-Device", "installId=i7; name=Pixel; platform=android; app=x; appVersion=1; player=1")
-	ev := phone.connect("")
-	ev.next("hello")
-	res := phone.must(200, "POST", "/api/v1/live/command", `{"action":"load","songIds":`+string(ids)+`,"index":1,"targetHere":true}`)
-	qid := res["live"].(map[string]any)["queue"].(map[string]any)["id"].(string)
-	phone.must(200, "PATCH", "/api/v1/live/playback", `{"queueId":"`+qid+`","positionMs":500,"finished":true}`)
-	c := adminClient(t, srv)
-	_, body := c.get("/queues")
-	for _, want := range []string{"· FINISHED</span>", `aria-label="Play again"`, `<span class="eoq-label">After every queue</span>`, "Applies to all queues, now and later",
-		`value="stop" aria-checked="true"`, `value="liked" aria-checked="false"><span class="oname"><span>Continue with Liked</span>`, "finished just now on Pixel", `<details class="lfold" data-live-fold >`,
-		`<span data-live-chiptext>Pixel</span>`} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("finished card lacks %q", want)
-		}
-	}
-	if strings.Contains(body, "data-live-seek") || strings.Contains(body, `aria-label="Next"`) {
-		t.Fatal("finished card with seek bar or next")
-	}
-	if r := c.post("/live/command", url.Values{"action": {"restart"}}); r.StatusCode != http.StatusSeeOther {
-		t.Fatalf("restart %d", r.StatusCode)
-	}
-	ev.nextWhere("live.updated", func(m map[string]any) bool { return holderOf(m) == phone.id })
-	var q struct {
-		Playback *queuePlaybackJSON
-		Finished bool
-	}
-	e.do("GET", "/api/v1/queues/"+qid, "", 200, &q)
-	if q.Playback == nil || q.Playback.Index != 0 || q.Finished {
-		t.Fatalf("after Play again: %+v", q)
-	}
 }
 
 func TestDeviceKinds(t *testing.T) {
@@ -572,4 +471,20 @@ func TestEndOfQueueSwitch(t *testing.T) {
 	if liveQ["id"] != qid || liveQ["finished"] != true {
 		t.Fatalf("with Stop: %v", liveQ)
 	}
+}
+
+func holderOf(m map[string]any) string {
+	if d, ok := m["data"].(map[string]any); ok {
+		if l, ok := d["live"].(map[string]any); ok {
+			m = l
+		} else {
+			m = d
+		}
+	}
+	ap, _ := m["activePlayer"].(map[string]any)
+	if ap == nil {
+		return ""
+	}
+	id, _ := ap["deviceId"].(string)
+	return id
 }

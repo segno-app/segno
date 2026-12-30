@@ -10,13 +10,6 @@
     if (q) { e.preventDefault(); q.focus(); }
   });
 
-  // A popover menu (<details class="picmenu">, the playlist picture menu) closes on a click outside it.
-  document.addEventListener('click', function (e) {
-    document.querySelectorAll('details.picmenu[open]').forEach(function (d) {
-      if (!d.contains(e.target)) d.open = false;
-    });
-  });
-
   // Drop an image on [data-drop="<form id>"] to upload it through that form.
   document.querySelectorAll('[data-drop]').forEach(function (el) {
     var form = document.getElementById(el.getAttribute('data-drop'));
@@ -124,23 +117,12 @@
   var showCopy = function () { document.querySelectorAll('[data-copy][hidden]').forEach(function (b) { b.hidden = false; }); };
   showCopy();
   // Live parts: elements with data-live and an id are swapped in place from a fresh copy every 5 s
-  // while the tab is visible: the whole page when it has its own live parts, else just the Now playing block. In
-  // between, Now playing bars (data-pos/data-dur, extrapolated as in §7.1) and countdowns (data-left, ms) tick every
-  // second. Without JavaScript the page is as before: up to date when loaded.
+  // while the tab is visible (scans, inbox, overview); countdowns (data-left, ms) tick every second.
+  // Without JavaScript the page is as before: up to date when loaded.
   if (window.fetch && window.DOMParser && document.querySelector('[data-live][id]')) {
     var t0 = Date.now();
-    var fmt = function (ms) {
-      var s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = ('0' + s % 60).slice(-2);
-      return h ? h + ':' + ('0' + m).slice(-2) + ':' + x : m + ':' + x;
-    };
     var tick = function () {
       var el = Date.now() - t0;
-      document.querySelectorAll('[data-pos]').forEach(function (i) {
-        var dur = +i.getAttribute('data-dur'), pos = Math.min(dur, +i.getAttribute('data-pos') + el);
-        if (dur > 0) i.style.width = (pos * 100 / dur) + '%';
-        var t = i.closest('.npt') && i.closest('.npt').querySelector('[data-time]');
-        if (t) t.textContent = fmt(pos) + ' / ' + fmt(dur);
-      });
       document.querySelectorAll('[data-left]').forEach(function (i) {
         var left = Math.max(0, +i.getAttribute('data-left') - el), total = +i.getAttribute('data-total');
         if (i.hasAttribute('data-zero')) { // a label that changes once the countdown has ended
@@ -149,7 +131,7 @@
         else i.textContent = Math.ceil(left / 1000);
       });
     };
-    var url = location.href; // pages with live parts (scans) refresh them; the Queues page has live.js
+    var url = location.href;
     var busy = false;
     var poll = setInterval(function () {
       if (document.hidden || busy) return;

@@ -311,37 +311,3 @@ func (c *Catalog) Imports(ctx context.Context) ([]ImportRow, error) {
 	}
 	return out, rows.Err()
 }
-
-// PlaylistRow is a playlist for the playlists page; Updated in ms; Cover "" = none uploaded.
-type PlaylistRow struct {
-	ID, Name, Comment, Owner, Cover string
-	GenCover                        string // Segno's picture (playlist pictures, contract §7.9.15)
-	GenGenerated                    bool   // GenCover is a generated Shelf/Fan, not a one-album playlist's album cover
-	Public, Mine                    bool
-	Version, Tracks                 int
-	Updated, DurationMs             int64
-}
-
-// PlaylistRows lists the playlists user can see, the last updated first.
-func (c *Catalog) PlaylistRows(ctx context.Context, user string) ([]PlaylistRow, error) {
-	rows, err := c.St.R.QueryContext(ctx, "SELECT p.id, p.name, p.comment, coalesce(us.name, ''), p.public, p.owner_id = ?, "+
-		"p.version, p.updated_at, coalesce(p.cover_id, ''), coalesce(p.gen_cover_id, ''), coalesce((SELECT g.generated FROM uploaded_covers g WHERE g.id = p.gen_cover_id), 0), "+
-		"(SELECT count(*) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id AND s.removed_at IS NULL AND s.hidden_at IS NULL), "+
-		"(SELECT coalesce(sum(s.duration_ms), 0) FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id WHERE ps.playlist_id = p.id AND s.removed_at IS NULL AND s.hidden_at IS NULL) "+
-		"FROM playlists p LEFT JOIN users us ON us.id = p.owner_id WHERE p.removed_at IS NULL AND (p.owner_id = ? OR p.public) "+
-		"ORDER BY p.updated_at DESC", user, user)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []PlaylistRow
-	for rows.Next() {
-		var p PlaylistRow
-		if err := rows.Scan(&p.ID, &p.Name, &p.Comment, &p.Owner, &p.Public, &p.Mine, &p.Version, &p.Updated, &p.Cover, &p.GenCover, &p.GenGenerated, &p.Tracks,
-			&p.DurationMs); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
