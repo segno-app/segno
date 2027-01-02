@@ -919,7 +919,7 @@ per channel.
 | `finished` | bool | Playback ran past the last item (§7.7). |
 | `shuffle`, `repeat` | bool, enum | The live queue's modes (§7.9.15). |
 | `station` | string | The station id when a station feeds the queue (§10.1); absent on a plain queue. |
-| `playlistId` | string | The playlist the queue was loaded from (`load {playlistId}`, §7.9.5); absent on any other queue. Kept through edits, and when the playlist is deleted later (it then names a playlist that no longer exists). Clients show such a queue as that playlist as a whole (its name is the queue's `name`), whatever album runs it holds. |
+| `playlistId` | string | The playlist the queue was loaded from (`load {playlistId}`, §7.9.5); absent on any other queue. Kept through removals/reordering and when the playlist is deleted later (it then names a playlist that no longer exists); cleared on `edit_insert` when additional songs are added so the mixed queue is no longer shown as that playlist. Clients show a queue with `playlistId` as that playlist as a whole (its name is the queue's `name`), whatever album runs it holds. |
 | `now` | object\|null | The current song's display block (§7.9.3). |
 | `version` | int | From 1; +1 on every queue change except position-only heartbeats (§7.3). |
 | `updatedAt`, `updatedBy` | timestamp, `{deviceId, deviceName}` | Last write by a device. |

@@ -89,3 +89,26 @@ func TestLoadSkipsEditedOrShuffledQueue(t *testing.T) {
 		t.Fatalf("plain queue: %s then %s, %d queues", q4, q5, e.queueCount())
 	}
 }
+
+func TestEditInsertClearsPlaylistIdentity(t *testing.T) {
+	e := newEnv(t)
+	e.withPlaylist()
+	e.playPlaylist()
+	if got := e.live().Queue.PlaylistID; got != "pl_1" {
+		t.Fatalf("loaded playlistId = %q, want pl_1", got)
+	}
+	// Removing a track from a playlist queue keeps its playlist identity.
+	entryID := (*e.live().Queue.Entries)[2].EntryID
+	rem := e.cmd("phone", CommandInput{Action: "edit_remove", EntryIDs: []string{entryID}})
+	if got := rem.Live.Queue.PlaylistID; got != "pl_1" {
+		t.Fatalf("after edit_remove playlistId = %q, want pl_1", got)
+	}
+	// Inserting additional tracks turns the queue into a mixed queue (no longer pl_1).
+	ins := e.cmd("phone", CommandInput{Action: "edit_insert", At: "end", SongIDs: &[]string{"so_6"}})
+	if got := ins.Live.Queue.PlaylistID; got != "" {
+		t.Fatalf("after edit_insert response playlistId = %q, want empty", got)
+	}
+	if got := e.live().Queue.PlaylistID; got != "" {
+		t.Fatalf("after edit_insert live playlistId = %q, want empty", got)
+	}
+}

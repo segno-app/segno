@@ -139,12 +139,6 @@ func TestAPIQueuePlaylistID(t *testing.T) {
 	if l.Queue["playlistId"] != pl || l.Queue["name"] != "Road" {
 		t.Fatalf("playlist queue %v", l.Queue)
 	}
-	e.do("POST", "/api/v1/live/command", `{"action":"edit_insert","at":"end","songIds":["`+ids[0]+`"]}`, 200, nil)
-	var again live
-	e.do("GET", "/api/v1/live", "", 200, &again)
-	if again.Queue["playlistId"] != pl {
-		t.Fatalf("after an edit %v", again.Queue)
-	}
 	var qs struct{ Items []map[string]any }
 	e.do("GET", "/api/v1/queues", "", 200, &qs)
 	if len(qs.Items) != 1 || qs.Items[0]["playlistId"] != pl {
@@ -155,6 +149,20 @@ func TestAPIQueuePlaylistID(t *testing.T) {
 	e.do("GET", "/api/v1/live", "", 200, &deleted)
 	if deleted.Queue["playlistId"] != pl {
 		t.Fatalf("after playlist deletion %v", deleted.Queue)
+	}
+	e.do("POST", "/api/v1/live/command", `{"action":"edit_insert","at":"end","songIds":["`+ids[0]+`"]}`, 200, nil)
+	var again live
+	e.do("GET", "/api/v1/live", "", 200, &again)
+	if _, ok := again.Queue["playlistId"]; ok {
+		t.Fatalf("after edit_insert playlistId should be cleared: %v", again.Queue)
+	}
+	qs.Items = nil
+	e.do("GET", "/api/v1/queues", "", 200, &qs)
+	if len(qs.Items) != 1 {
+		t.Fatalf("summaries after edit_insert %v", qs.Items)
+	}
+	if _, ok := qs.Items[0]["playlistId"]; ok {
+		t.Fatalf("summary playlistId should be cleared after edit_insert: %v", qs.Items[0])
 	}
 	for _, load := range []string{`"songIds":["` + ids[0] + `"]`, `"albumId":"` + e.albumID("First") + `"`} {
 		e.do("POST", "/api/v1/live/command", `{"action":"load",`+load+`,"targetHere":true}`, 200, nil)

@@ -41,6 +41,9 @@ func (s *Service) editWith(ctx context.Context, user, device, op string, mutate 
 		read := r.version
 		live := r.livePos(ctx, tx, now)
 		r.items, r.entryIDs, r.ranks, r.idx = items, eids, ranks, cur
+		if op == "edit_insert" && r.playlist.Valid {
+			r.playlist = sql.NullString{}
+		}
 		if r.ranks != nil && len(r.ranks) != len(r.items) {
 			r.ranks = nil
 		}
